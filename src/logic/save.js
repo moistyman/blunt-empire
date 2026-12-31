@@ -9,15 +9,24 @@
 //   savedAt:  Unix-Timestamp (ms) des Speicherns — Grundlage für die Berechnung
 //             der Offline-Zeit im Browser-Zweig (Schritt 2.3).
 //   state:    der Spielzustand nach Vertrag aus state.js
-//             { money, blunts, bluntsTotal, producerCounts } — vollständig, aber
-//             ohne Funktionen.
+//             { money, blunts, bluntsTotal, ownedUpgrades, producerCounts } —
+//             vollständig, aber ohne Funktionen.
+//             Hinweis Schritt 3.1: ownedUpgrades ist ein additives Feld — die
+//             Versionsnummer bleibt bewusst 1, damit Saves aus Meilenstein 2
+//             (ohne das Feld) weiterladen (deserialize defaultet auf []).
 
-import { PRODUCERS, OFFLINE_CAP_SECONDS } from './config.js';
+import { PRODUCERS, CLICK_UPGRADES, SORTEN, OFFLINE_CAP_SECONDS } from './config.js';
 import { initialState } from './state.js';
 import { update } from './game.js';
 
 /** Aufbau-Version des Speicherformats. Erhöhen bei Formatänderungen. */
 export const SAVE_VERSION = 1;
+
+/** Alle bekannten Einmal-Upgrade-ids (Klick-Upgrades UND Sorten) für die Validierung. */
+const BEKANNTE_UPGRADE_IDS = new Set([
+  ...CLICK_UPGRADES.map((u) => u.id),
+  ...SORTEN.map((s) => s.id),
+]);
 
 /**
  * Serialisiert einen Spielzustand in einen JSON-String.
@@ -26,6 +35,8 @@ export const SAVE_VERSION = 1;
  * die Felder werden trotzdem explizit ausgewählt, damit das Ergebnis IMMER vollständig
  * ist (alle Kernfelder + alle bekannten Produzenten-ids) und keine Funktionen /
  * versehentlich angehängten Zusatzfelder mit in den Save rutschen.
+ * ownedUpgrades (Schritt 3.1): es werden nur bekannte Upgrade-ids übernommen
+ * (analog zu producerCounts) — Reihenfolge bleibt erhalten.
  *
  * @param {object} state Spielzustand (nicht mutiert)
  * @param {number} [now=Date.now()] Unix-Timestamp (ms) für savedAt
@@ -36,6 +47,9 @@ export function serialize(state, now = Date.now()) {
   for (const producer of PRODUCERS) {
     producerCounts[producer.id] = state.producerCounts?.[producer.id] ?? 0;
   }
+  const ownedUpgrades = (Array.isArray(state.ownedUpgrades) ? state.ownedUpgrades : []).filter(
+    (id) => BEKANNTE_UPGRADE_IDS.has(id),
+  );
   return JSON.stringify({
     version: SAVE_VERSION,
     savedAt: now,
@@ -43,6 +57,7 @@ export function serialize(state, now = Date.now()) {
       money: state.money,
       blunts: state.blunts,
       bluntsTotal: state.bluntsTotal,
+      ownedUpgrades,
       producerCounts,
     },
   });
@@ -73,10 +88,14 @@ function isValidAmount(value) {
  *   - producerCounts: nur bekannte ids (aus config.PRODUCERS) werden
  *     übernommen — unbekannte ids (manipulierter/alter Save) werden verworfen;
  *     pro bekannter id nur finite Zahl >= 0, sonst 0;
+ *   - ownedUpgrades (Schritt 3.1): nur übernehmen, wenn es ein Array ist, das
+ *     AUSSCHLIESSLICH bekannte Upgrade-ids (config.CLICK_UPGRADES + config.SORTEN)
+ *     enthält — sonst [] (initialState-Default). Abwärtskompatibel: ein alter
+ *     Save ohne das Feld → undefined → kein Array → [];
  *   - fehlende Felder -> initialState-Defaults.
  *
  * @param {string} json Save-String wie von serialize()
- * @returns {{ money: number, blunts: number, bluntsTotal: number, producerCounts: Record<string, number> }}
+ * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number> }}
  */
 export function deserialize(json) {
   const fallback = initialState();
@@ -107,6 +126,10 @@ export function deserialize(json) {
     money: isValidAmount(saved.money) ? saved.money : fallback.money,
     blunts: isValidAmount(saved.blunts) ? saved.blunts : fallback.blunts,
     bluntsTotal: isValidAmount(saved.bluntsTotal) ? saved.bluntsTotal : fallback.bluntsTotal,
+    ownedUpgrades:
+      Array.isArray(saved.ownedUpgrades) && saved.ownedUpgrades.every((id) => BEKANNTE_UPGRADE_IDS.has(id))
+        ? [...saved.ownedUpgrades] // Kopie: geteilte Referenzen zum geparsten Objekt vermeiden
+        : [],
     producerCounts: {},
   };
   for (const producer of PRODUCERS) {
@@ -120,9 +143,11 @@ export function deserialize(json) {
  * Rechnet Offline-Ertrag nach (SPIEL.md: «Offline-Ertrag max. 8 h»).
  *
  * Wiederverwendung von update() aus game.js, weil die Reservoir-Semantik exakt
- * übereinstimmt: produzierte Blunts (bluntsPerSecond * Sekunden) gehen auf
- * bluntsTotal, das gesamte Reservoir wird sofort zu SELL_PRICE_BASE verkauft
- * und leer gesetzt. Einzig zusätzlich ist hier die 8-h-Deckelung.
+ * übereinstimmt: produzierte Blunts (bluntsPerSecond * Sekunden — inkl. der
+ * automatischen Stufen-Multiplikatoren aus Schritt 3.1) gehen auf
+ * bluntsTotal, das gesamte Reservoir wird sofort zum aktuellen Verkaufspreis
+ * (salePrice, Schritt 3.1; ohne Sorten = SELL_PRICE_BASE) verkauft und leer
+ * gesetzt. Einzig zusätzlich ist hier die 8-h-Deckelung.
  *
  * Deckelung: seconds wird per Math.min auf OFFLINE_CAP_SECONDS (28800 s = 8 h)
  * begrenzt — beliebig lange Abwesenheit bringt nie mehr als 8 h Ertrag.

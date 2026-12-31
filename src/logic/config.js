@@ -23,3 +23,28 @@ export const PRODUCERS = [
   { id: 'gewachshaus', name: 'Gewächshaus', basePrice: 16000, bluntsPerSecond: 60 },
   { id: 'fabrik', name: 'Blunt-Fabrik', basePrice: 200000, bluntsPerSecond: 500 },
 ];
+
+// --- Meilenstein 3: Upgrades und Sorten (Design-Entscheidungen aus PLAN.md) ---
+
+// Klick-Upgrades: Einmal-Käufe (Ids landen in state.ownedUpgrades), je ×2
+// Klickstärke. Ausgewertet in game.js clickPower(): CLICK_POWER × 2^Anzahl.
+export const CLICK_UPGRADES = [
+  { id: 'papers', name: 'Bessere Papers', price: 50 },
+  { id: 'finger', name: 'Flinke Finger', price: 500 },
+];
+
+// Produzenten-Stufen: automatische Multiplikator-Schwellenwerte — KEIN Kauf,
+// eine Stufe ist erreicht, sobald der Bestand des Produzenten den Wert
+// erreicht/überschreitet. Je erreichte Stufe ×2 Rate des jeweiligen
+// Produzenten (max. 3 Stufen → ×8). Wird NICHT im State gespeichert, sondern
+// aus producerCounts abgeleitet (game.js bluntsPerSecond/milestoneMultiplier).
+export const PRODUCER_MILESTONES = [10, 25, 50];
+
+// Sorten: Einmal-Käufe (Ids landen in state.ownedUpgrades), je ×2
+// Verkaufspreis. Ausgewertet in game.js salePrice(): SELL_PRICE_BASE × 2^Anzahl.
+export const SORTEN = [
+  { id: 'blauerSamt', name: 'Blauer Samt', price: 500 },
+  { id: 'sonnenschein', name: 'Sonnenschein', price: 5000 },
+  { id: 'mondwasser', name: 'Mondwasser', price: 50000 },
+  { id: 'drachenhauch', name: 'Drachenhauch', price: 500000 },
+];

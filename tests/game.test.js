@@ -53,7 +53,16 @@ describe('initialState (src/logic/state.js)', () => {
       assert.equal(state.producerCounts[id], 0, `Anzahl von ${id} startet bei 0`);
     }
     // Vertrag aus state.js: der Zustand besteht genau aus diesen Feldern.
-    assert.deepEqual(Object.keys(state).sort(), ['blunts', 'bluntsTotal', 'money', 'producerCounts']);
+    // Schritt 3.1: ownedUpgrades (gekaufte Klick-Upgrades/Sorten) ergänzt den
+    // Vertrag — Produzenten-Stufen stehen bewusst NICHT hier (werden aus
+    // producerCounts abgeleitet).
+    assert.deepEqual(Object.keys(state).sort(), [
+      'blunts',
+      'bluntsTotal',
+      'money',
+      'ownedUpgrades',
+      'producerCounts',
+    ]);
   });
 
   test('jeder Aufruf liefert einen unabhängigen, frischen Zustand', () => {
