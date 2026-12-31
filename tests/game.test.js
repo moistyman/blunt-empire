@@ -75,7 +75,12 @@ describe('click (src/logic/game.js)', () => {
     assert.equal(state.blunts, CLICK_POWER, 'ein Klick dreht genau CLICK_POWER Blunts');
     assert.equal(state.bluntsTotal, CLICK_POWER, 'Klick zählt auf den kumulativen Zaehler (Schritt 1.7)');
     assert.equal(state.money, 0, 'money darf durch Klicks nicht steigen');
-    assert.deepEqual(state.producerCounts, { kumpel: 0, maschine: 0 });
+    // Shape aus der Config ableiten (Schritt 2.1): genau eine 0 je PRODUCER-ids.
+    assert.deepEqual(
+      state.producerCounts,
+      Object.fromEntries(PRODUCER_IDS.map((id) => [id, 0])),
+      'producerCounts startet mit 0 für jeden Config-Eintrag',
+    );
   });
 
   test('mehrfaches Klicken summiert sich auf', () => {
@@ -230,8 +235,10 @@ describe('buy (src/logic/game.js)', () => {
     const state = initialState();
     state.money = 1000;
     const vor = snapshot(state);
-    assert.throws(() => buy(state, 'growbox'), /unbekannt/i, 'buy mit unbekannter id wirft');
-    assert.throws(() => producerPrice(state, 'growbox'), /unbekannt/i, 'producerPrice mit unbekannter id wirft');
+    // Hinweis ab Schritt 2.1: 'growbox' ist keine unbekannte id mehr — hier eine
+    // id verwenden, die es in config.PRODUCERS garantiert nicht gibt.
+    assert.throws(() => buy(state, 'raumschiff'), /unbekannt/i, 'buy mit unbekannter id wirft');
+    assert.throws(() => producerPrice(state, 'raumschiff'), /unbekannt/i, 'producerPrice mit unbekannter id wirft');
     assert.deepEqual(state, vor, 'bei Error darf sich am State nichts ändern');
   });
 });

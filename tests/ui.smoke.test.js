@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { buildUI, updateUI } from '../src/ui/render.js';
 import { initialState } from '../src/logic/state.js';
 import { click, update } from '../src/logic/game.js';
+import { PRODUCERS } from '../src/logic/config.js';
 
 // --- Minimal-Stub -----------------------------------------------------------
 
@@ -71,7 +72,7 @@ function statLabel(root, valueId) {
 
 // --- Tests ------------------------------------------------------------------
 
-test('buildUI: Klick-Fläche, Stat-Zeilen und 2 Kauf-Buttons (kumpel/maschine)', () => {
+test('buildUI: Klick-Fläche, Stat-Zeilen und genau eine Karte pro Config-Produzent (Schritt 2.1)', () => {
   const root = useFakeDom();
   const clicks = [];
   const buys = [];
@@ -85,16 +86,24 @@ test('buildUI: Klick-Fläche, Stat-Zeilen und 2 Kauf-Buttons (kumpel/maschine)',
   // Schritt 1.7: die Blunts-Zeile zeigt den kumulativen Zaehler, nicht das
   // Reservoir — das Label sagt das auch.
   assert.equal(statLabel(root, 'stat-blunts'), 'Blunts gedreht');
-  for (const id of ['kumpel', 'maschine']) {
-    const card = root.querySelector(`.producer-card[data-id="${id}"]`);
-    assert.ok(card, `Produzenten-Karte für "${id}" existiert`);
+
+  // Schritt 2.1: Die Liste wird aus config.PRODUCERS abgeleitet — genau eine
+  // Karte pro Eintrag, keine hartcodierte Anzahl (früher: zwei Produzenten).
+  const section = root.querySelector('.producers');
+  assert.ok(section, '.producers-Sektion existiert');
+  const cards = section.children.filter((child) => child.className.split(/\s+/).includes('producer-card'));
+  assert.equal(cards.length, PRODUCERS.length, `genau ${PRODUCERS.length} Produzenten-Karten (eine pro Config-Eintrag)`);
+
+  for (const producer of PRODUCERS) {
+    const card = root.querySelector(`.producer-card[data-id="${producer.id}"]`);
+    assert.ok(card, `Produzenten-Karte für "${producer.id}" existiert`);
     const button = card.querySelector('.buy-button');
-    assert.ok(button, `Kauf-Button in Karte "${id}" existiert`);
-    // Event-Delegation: Klick reaches nur den Handler, keine Logik in render.js.
+    assert.ok(button, `Kauf-Button in Karte "${producer.id}" existiert`);
+    // Event-Delegation: Klick erreicht nur den Handler, keine Logik in render.js.
     button._listeners.click[0]();
   }
   clickArea._listeners.click[0]();
-  assert.deepEqual(buys, ['kumpel', 'maschine']);
+  assert.deepEqual(buys, PRODUCERS.map((p) => p.id), 'Kauf-Buttons melden die Config-ids in Reihenfolge');
   assert.deepEqual(clicks, [1]);
 });
 
