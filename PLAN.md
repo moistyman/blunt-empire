@@ -260,7 +260,7 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
     +10 %/Punkt, Reset-Umfang, Saves enthalten Prestige-Felder), PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
-- [ ] **4.6 Review-Nacharbeit: Schwellwert-Hinweis + .stat-hint CSS**
+- [x] **4.6 Review-Nacharbeit: Schwellwert-Hinweis + .stat-hint CSS**
   - Dateien: `src/ui/render.js`, `src/styles.css`, `tests/ui.smoke.test.js`
   - Ziel (Review-Befund 1, Wichtig): Der Fallback-Text bei `!canPrestige` leitet den
     Schwellwert aus `state.reputation` ab: «Verdiene insgesamt X $ Einnahmen für den
