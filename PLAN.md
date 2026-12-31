@@ -359,7 +359,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     updateUI so anordnen, dass Zähler und Toast im selben Tick synchron sind.
   - Test: statisch geprüft (Tester); Browser-Manualtest gehört dem Benutzer.
 
-- [ ] **5.5 Save-/Logik-Robustheit + Cleanup**
+- [x] **5.5 Save-/Logik-Robustheit + Cleanup**
   - Dateien: `src/logic/{save,game,config,format}.js`, `tests/**` (inkl. NEU
     `tests/helpers.js` für N34)
   - Ziel: N31 (ownedUpgrades per-id-Rettung + Dedup), F2 (savedAt-Korruption rettet
@@ -380,8 +380,12 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     «1 Blunt/s»-Singular, trimZeros «-0»-Guard, veralteter Placeholder-Kommentar
     entfernen; N42 Prestige-Bestätigung warnt vor Verfall (Text, kein Auto-Verkauf);
     F3/N41 `storage`-Event-Listener (State-Sync aus fremdem Tab, neuere savedAt);
-    F5 Glue-Redundanzen in main.js bündeln.
-  - Test: DOM-Stub-Tests ergänzt (Toast-Texte, Singular, Prestige-Warnung).
+    F5 Glue-Redundanzen in main.js bündeln + `savedAt`-Plausibilitätsprüfung
+    (nur 0 < savedAt ≤ jetzt zählt, sonst 0 s Offline-Fenster — schließt die
+    dokumentierte Restkante aus 5.5: manipuliertes savedAt 0/negativ gewährt
+    sonst das Cap-Fenster).
+  - Test: DOM-Stub-Tests ergänzt (Toast-Texte, Singular, Prestige-Warnung,
+    Multi-Tab-Sync, savedAt-Plausibilität).
 
 - [ ] **5.7 Tests grün + Meilenstein-Check**
   - Dateien: `tests/*.test.js`
