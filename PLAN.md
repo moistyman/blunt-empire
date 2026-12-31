@@ -247,14 +247,14 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
     Hardcodierung (Werte/Name aus config).
   - Test: DOM-Stub-Tests (ui.smoke) ergänzt.
 
-- [ ] **4.4 Anbindung (main.js)**
+- [x] **4.4 Anbindung (main.js)**
   - Dateien: `src/main.js`
   - Ziel: onPrestige-Handler (zweistufige UI-Logik) → `prestige(state)` + `updateUI`;
     Node-Smoke um Prestige-Demo erweitert (lifetimeMoney setzen → Prestige → Reset
     prüfen → Ruf-Wirkung auf Einnahmen); Node-Zweig bleibt storage-/DOM-frei.
   - Test: `node --test` grün; `node src/main.js` Exit 0.
 
-- [ ] **4.5 Tests grün + Meilenstein-Check**
+- [x] **4.5 Tests grün + Meilenstein-Check**
   - Dateien: `tests/*.test.js`
   - Ziel: `node --test` vollständig grün, Meilenstein 4 komplett (Ruf-Formel,
     +10 %/Punkt, Reset-Umfang, Saves enthalten Prestige-Felder), PLAN.md abgehakt.
