@@ -281,5 +281,106 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
 
 ### Nach Meilenstein 4 (kein Schritt)
 - Reviewer prüft Meilenstein 4 gegen SPIEL.md → dann Stopp für Benutzertest.
-- ERLEDIGT: Review «bestanden mit Anmerkungen» (keine kritischen Funde; Wichtig-Befund 1
-  → Fix in 4.6; Befund 2 → mit in 4.6; Befunde 3-5 → Backlog N41-N43), Benutzertest steht aus.
+- ERLEDIGT: Review «bestanden mit Anmerkungen», Wichtig-Befund (Schwellwert-Text) in
+  4.6 behoben. Benutzertest: übersprungen — der Nutzer ging direkt auf Meilenstein 5
+  (implizite Freigabe).
+
+## Meilenstein 5: Animationen, Erfolge, Feinschliff
+
+SPIEL.md nennt nur das Stichwort — die Details sind Design-Entscheidungen (Lead).
+Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
+
+### Design-Entscheidungen (Lead — alle Werte in config.js)
+- **Erfolge (10 Stück):** Datengetrieben in config (`ACHIEVEMENTS` je id/name/desc +
+  Prüftyp/Ziel): «Der erste Zug» (1 Blunt), «Händig gedreht» (100), «Blunt-Veteran»
+  (1000), «Nicht mehr allein» (1 Produzent), «Crew gestartet» (25 Produzenten),
+  «Blunt-Imperium» (1 Fabrik), «Erstes Upgrade» (1 Upgrade/Sorte), «Sommelier»
+  (alle Sorten), «Erste Million» (1M lifetimeMoney), «Neuanfang» (Ruf 1).
+  Prüf-Funktionen in NEUEM Modul `src/logic/achievements.js` (rein, DOM-frei);
+  State-Feld `unlockedAchievements: []` (additiv, Save-Default []); Aufruf von
+  `checkAchievements(state)` im main.js-Tick + einmal beim Laden ( NICHT in update(),
+  damit Logik-Tests unverändert bleiben); neue Freischaltungen → Toast.
+- **Toast-System:** eine Komponente in render.js, Warteschlange (neuester zuerst),
+  Auto-Verschwinden nach ~4 s; geteilt für Erfolgs-Freischaltungen UND
+  Offline-Ertrag.
+- **Offline-Toast:** Beim Laden, wenn `applyOffline` Erlös brachte → «Während du weg
+  warst: +X $»; Erlös via lifetimeMoney-Differenz in main.js (keine API-Änderung an
+  save.js nötig).
+- **Animationen:** nur transform/opacity (Klick-Puls am Blunt, Stat-Pop bei Änderung,
+  Toast slide-in); `@media (prefers-reduced-motion: reduce)` schaltet ab; die
+  «keine Animationen (M5)»-Kommentare in styles.css aktualisieren.
+- **Cleanup-Entscheidungen:** N31 ownedUpgrades-Deserialize per-id-Rettung +
+  Duplikat-Toleranz; F2 ungültiges `savedAt` rettet State (savedAt→0, kein
+  Total-Fallback — nur strukturelle Korruption/falsche Version fällt auf
+  initialState()); N43 alle Zahl-Felder in deserialize auf
+  Number.MAX_SAFE_INTEGER geclamped; Kauf-Check mit Epsilon (config
+  `PURCHASE_EPSILON = 1e-9`) — Anzeige und Check stimmen überein; N33 Stats-Zeile
+  «Klickstärke»; N42 Prestige-Bestätigungstext warnt vor Verfall (kein Auto-Verkauf);
+  F3/N41 Multi-Tab: `storage`-Event → State durch neueren Fremdsave ersetzen
+  (keine Offline-Verrechnung — der andere Tab läuft); F5 Glue-Redundanzen in
+  main.js bündeln.
+
+### Schritte
+
+- [ ] **5.1 Erfolgs-Logik (ohne DOM)**
+  - Dateien: `src/logic/config.js`, `src/logic/state.js`, `src/logic/achievements.js` (NEU),
+    `src/logic/save.js`
+  - Ziel: Config-Liste `ACHIEVEMENTS` (10 Einträge, Datengetrieben); achievements.js mit
+    `checkAchievements(state)` → gibt neu freigeschaltete ids zurück, markiert in
+    `state.unlockedAchievements`; State-Feld (additiv); serialize/deserialize mit
+    per-id-Validierung + Dedup.
+  - Test: `node --test` bleibt grün (bestehende Tests ggf. minimal anpassen, Begründung).
+
+- [ ] **5.2 Erfolgs-Unit-Tests**
+  - Dateien: `tests/achievements.test.js` (NEU), ggf. `tests/save.test.js` ergänzen
+  - Ziel: Jeder Prüftyp (bluntsTotal, produzentenGesamt, produzentId, upgradesAnzahl,
+    sortenAlle, lifetimeMoney, reputation) mit Grenzwerten; idempotent (kein
+    Doppel-Freischalten); Reihenfolge stabil (config); Save-Round-Trip + Altsave-Default
+    [] + Manipulation (unbekannte ids/Duplikate).
+  - Test: `node --test` grün.
+
+- [ ] **5.3 Toast-System + Erfolge-UI + Offline-Toast**
+  - Dateien: `src/ui/render.js`, `src/styles.css`, `src/main.js`, `tests/ui.smoke.test.js`
+  - Ziel: Toast-Komponente (Warteschlange, Auto-Verschwinden) in render.js;
+    Erfolge-Panel («Erfolge X/10», Liste mit ✓/gesperrt, Namen/Beschreibungen aus
+    config); main.js: `checkAchievements` im Tick + beim Laden, neue Freischaltungen →
+    Toast; Offline-Ertrag beim Laden → Willkommens-Toast (lifetimeMoney-Differenz);
+    Klick-/Kauf-Handler unverändert.
+  - Test: DOM-Stub-Tests (ui.smoke) ergänzt.
+
+- [ ] **5.4 Animationen**
+  - Dateien: `src/styles.css`, ggf. `src/ui/render.js` (Klassen-Toggles)
+  - Ziel: CSS-Keyframes (Klick-Puls, Stat-Pop, Toast slide-in/fade); nur
+    transform/opacity; `prefers-reduced-motion`-Fallback; «keine Animationen»-
+    Kommentare aktualisieren; keine Logik-Änderung.
+  - Test: statisch geprüft (Tester); Browser-Manualtest gehört dem Benutzer.
+
+- [ ] **5.5 Save-/Logik-Robustheit + Cleanup**
+  - Dateien: `src/logic/{save,game,config,format}.js`, `tests/**` (inkl. NEU
+    `tests/helpers.js` für N34)
+  - Ziel: N31 (ownedUpgrades per-id-Rettung + Dedup), F2 (savedAt-Korruption rettet
+    State), N43 (Zahl-Cap MAX_SAFE_INTEGER), Epsilon-Kaufchecks (`PURCHASE_EPSILON`
+    in config, buy/buyUpgrade), N32 (`erreichteStufen(count)`-Export aus game.js,
+    render.js nutzt ihn — nur Export, kein Render-Umbau hier), N35 (`ALL_UPGRADES`
+    aus config), N34 (Test-Helfer extrahiert).
+  - Test: `node --test` grün; neue Robustheits-Tests (F2-Rettung, Epsilon-Grenze,
+    Cap-Clamp, Dedup).
+
+- [ ] **5.6 UI-/Format-Cleanup + Multi-Tab**
+  - Dateien: `src/ui/render.js`, `src/logic/format.js`, `src/main.js`, `tests/**`
+  - Ziel: N33 Stats-Zeile «Klickstärke» (clickPower formatiert); M1-Kosmetik:
+    «1 Blunt/s»-Singular, trimZeros «-0»-Guard, veralteter Placeholder-Kommentar
+    entfernen; N42 Prestige-Bestätigung warnt vor Verfall (Text, kein Auto-Verkauf);
+    F3/N41 `storage`-Event-Listener (State-Sync aus fremdem Tab, neuere savedAt);
+    F5 Glue-Redundanzen in main.js bündeln.
+  - Test: DOM-Stub-Tests ergänzt (Toast-Texte, Singular, Prestige-Warnung).
+
+- [ ] **5.7 Tests grün + Meilenstein-Check**
+  - Dateien: `tests/*.test.js`
+  - Ziel: `node --test` vollständig grün, Meilenstein 5 komplett (Erfolge freischaltbar
+    + sichtbar, Toasts, Animationen ohne Reduced-Motion-Verstoß, Backlog abgearbeitet),
+    PLAN.md abgehakt.
+  - Test: `node --test` + Browser-Test.
+
+### Nach Meilenstein 5 (kein Schritt)
+- Reviewer prüft Meilenstein 5 gegen SPIEL.md → dann Stopp für Benutzertest.
