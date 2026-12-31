@@ -216,7 +216,7 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
 
 ### Schritte
 
-- [ ] **4.1 Prestige-Logik (ohne DOM)**
+- [x] **4.1 Prestige-Logik (ohne DOM)**
   - Dateien: `src/logic/config.js`, `src/logic/state.js`, `src/logic/game.js`, `src/logic/save.js`
   - Ziel: Config (`PRESTIGE_DIVISOR = 1000000`, `PRESTIGE_BONUS = 0.1`,
     `PRESTIGE_NAME = 'Neue Stadt'`); State (`reputation: 0`, `lifetimeMoney: 0`);
@@ -227,7 +227,7 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
     (additiv, Version bleibt 1, Kommentar zur Versions-Strategie).
   - Test: `node --test` bleibt grün (bestehende Tests ggf. minimal anpassen, Begründung).
 
-- [ ] **4.2 Unit-Tests für Prestige-Logik**
+- [x] **4.2 Unit-Tests für Prestige-Logik**
   - Dateien: `tests/prestige.test.js`, ggf. `tests/save.test.js` ergänzen
   - Ziel: lifetimeMoney wächst nur über Einnahmen (nicht über Käufe); Ruf-Formel exakt
     (1M → 1, 4M → 2, 9.999M → 3, floor-Verhalten); Gewinn = Delta; prestige-Reset
