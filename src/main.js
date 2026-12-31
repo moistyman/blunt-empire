@@ -1,8 +1,11 @@
 // Einstiegspunkt (ES-Module, ohne Build-Tools).
-// DOM-Zugriff nur hier und in src/ui/render.js — src/logic bleibt DOM-frei.
-// - Browser (index.html): UI aufbauen, mit der Logik verdrahten und per
-//   Spielschleife (Schritt 1.5) ticken. Kein Speichern (Meilenstein 2).
-// - Node (node src/main.js): Smoke-Test der reinen Logik, kein DOM, kein Tick.
+// DOM-/Storage-Zugriff nur hier und in src/ui/render.js — src/logic bleibt
+// DOM- und Storage-frei.
+// - Browser (index.html): UI aufbauen, mit der Logik verdrahten, per
+//   Spielschleife (Schritt 1.5) ticken sowie Speichern/Laden (Schritt 2.3):
+//   Save laden -> Offline-Ertrag -> Autosave alle 10 s + bei pagehide/hidden.
+// - Node (node src/main.js): Smoke-Test der reinen Logik, kein DOM, kein
+//   Storage, kein Tick.
 
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
@@ -12,7 +15,70 @@ import { buildUI, updateUI } from './ui/render.js';
 
 if (typeof document !== 'undefined') {
   // --- Browser-Zweig ---
-  const state = initialState();
+
+  // UI-/Browser-Timing- und Storage-Konstanten (Schritt 2.3) — bewusst hier und
+  // nicht in src/logic/config.js: das sind Browser-/UI-Belange, keine Spielwerte.
+  const SAVE_KEY = 'bluntEmpireSave';      // localStorage-Key für den Spielstand
+  const AUTOSAVE_INTERVALL_MS = 10_000;    // Autosave alle 10 s (SPIEL.md)
+
+  let storageWarned = false;
+  // localStorage darf das Spiel nie crashen (Private Mode, Quota, Deaktivierung):
+  // Stillschweigenscheitern, einmalige Warnung in der Konsole.
+  function warnStorageFehler(fehler) {
+    if (!storageWarned) {
+      storageWarned = true;
+      console.warn('Blunt Empire: localStorage nicht verfügbar — Spielstand wird nicht gespeichert.', fehler);
+    }
+  }
+
+  /** Liest den rohen Save-String aus dem localStorage; null bei keinem/kaputtem/gesperrtem Zugriff. */
+  function liesSave() {
+    try {
+      return localStorage.getItem(SAVE_KEY);
+    } catch (fehler) {
+      warnStorageFehler(fehler);
+      return null;
+    }
+  }
+
+  /** Schreibt den aktuellen State in den localStorage (serialize setzt savedAt = jetzt). */
+  function speichere(state) {
+    try {
+      localStorage.setItem(SAVE_KEY, serialize(state));
+    } catch (fehler) {
+      warnStorageFehler(fehler);
+    }
+  }
+
+  // Start-Reihenfolge (Schritt 2.3):
+  // 1) Liegt ein Save im localStorage? -> deserialize() (robust, korrupt/Version
+  //    abweichend -> initialState()-Fallback aus der Logik).
+  // 2) Vergangene Zeit = jetzt - savedAt. deserialize() gibt nur den State
+  //    zurück, daher wird das JSON hier EINMAL extra geparst, um savedAt zu
+  //    bekommen; ungültig/fehlend -> 0 s Offline (kein Doppel-Taetseln).
+  // 3) applyOffline(state, sekunden) rechnet den Offline-Ertrag — der Cap
+  //    (OFFLINE_CAP_SECONDS = 28800 s) kommt aus src/logic, nicht aus main.js.
+  // 4) Erst DANACH startet die Tick-Schleife (letzterTick = jetzt).
+  // Kein Save bzw. kaputt: frischer initialState()-Zustand wie bisher.
+  // Kein Offline-Toast: Anzeige ist Feinschliff in Meilenstein 5.
+  const rohSave = liesSave();
+  let state;
+  if (rohSave !== null) {
+    state = deserialize(rohSave);
+    let offlineSekunden = 0;
+    try {
+      const savedAt = JSON.parse(rohSave).savedAt;
+      if (typeof savedAt === 'number' && Number.isFinite(savedAt)) {
+        offlineSekunden = (Date.now() - savedAt) / 1000;
+      }
+    } catch {
+      offlineSekunden = 0; // JSON-Kaputt: deserialize() hat bereits den Fallback geliefert
+    }
+    applyOffline(state, offlineSekunden);
+  } else {
+    state = initialState();
+  }
+
   const root = document.getElementById('app');
 
   buildUI(root, {
@@ -33,7 +99,7 @@ if (typeof document !== 'undefined') {
   // rechnet der naechste Tick die ganze Differenz nach. Kein Doppel-Taetseln:
   // letzterTick wird bei jedem Tick auf jetzt gesetzt.
   const TICK_INTERVALL_MS = 250;
-  let letzterTick = Date.now();
+  let letzterTick = Date.now(); // bewusst ERST nach dem Laden/Offline-Verrechnen
   setInterval(() => {
     const jetzt = Date.now();
     const vergangenSekunden = (jetzt - letzterTick) / 1000;
@@ -41,6 +107,17 @@ if (typeof document !== 'undefined') {
     update(state, vergangenSekunden);
     updateUI(root, state);
   }, TICK_INTERVALL_MS);
+
+  // Autosave (Schritt 2.3): alle 10 s sowie beim Verlassen/Verbergen der Seite
+  // (pagehide; visibilitychange->hidden faengt auch den Handy-Tab-Wechsel und
+  // App-Background, wo pagehide teils zu spaet/fehlend feuert).
+  setInterval(() => speichere(state), AUTOSAVE_INTERVALL_MS);
+  window.addEventListener('pagehide', () => speichere(state));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      speichere(state);
+    }
+  });
 } else {
   // --- Node-Zweig: Smoke-Test der Logik, lauffaehig mit `node src/main.js` ---
   // Wichtig: kein setInterval hier — der Tick laeuft NUR im Browser-Zweig oben,
