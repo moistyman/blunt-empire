@@ -322,7 +322,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
 
 ### Schritte
 
-- [ ] **5.1 Erfolgs-Logik (ohne DOM)**
+- [x] **5.1 Erfolgs-Logik (ohne DOM)**
   - Dateien: `src/logic/config.js`, `src/logic/state.js`, `src/logic/achievements.js` (NEU),
     `src/logic/save.js`
   - Ziel: Config-Liste `ACHIEVEMENTS` (10 Einträge, Datengetrieben); achievements.js mit
@@ -331,7 +331,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     per-id-Validierung + Dedup.
   - Test: `node --test` bleibt grün (bestehende Tests ggf. minimal anpassen, Begründung).
 
-- [ ] **5.2 Erfolgs-Unit-Tests**
+- [x] **5.2 Erfolgs-Unit-Tests**
   - Dateien: `tests/achievements.test.js` (NEU), ggf. `tests/save.test.js` ergänzen
   - Ziel: Jeder Prüftyp (bluntsTotal, produzentenGesamt, produzentId, upgradesAnzahl,
     sortenAlle, lifetimeMoney, reputation) mit Grenzwerten; idempotent (kein
