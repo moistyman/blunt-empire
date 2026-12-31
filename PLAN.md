@@ -46,7 +46,7 @@ Geld kauft die ersten zwei Produzenten (Kumpel am Tisch, Drehmaschine), alles si
   - Ziel: `npm test` vollständig grün, Kernschleife vollständig spielbar, PLAN.md abgehakt.
   - Test: `npm test` + Browser-Test (Handy-Größe prüfen).
 
-- [ ] **1.7 Review-Nacharbeit: kumulative Blunts-Anzeige**
+- [x] **1.7 Review-Nacharbeit: kumulative Blunts-Anzeige**
   - Dateien: `src/logic/state.js`, `src/logic/game.js`, `src/ui/render.js`, `tests/game.test.js`, `tests/ui.smoke.test.js`
   - Ziel: State bekommt einen kumulativen Zähler «insgesamt gedreht»; die UI zeigt diese
     Summe statt des Reservoirs (Reservoir bleibt intern für denAuto-Verkauf).
