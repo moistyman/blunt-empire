@@ -87,6 +87,24 @@ function rufProzent(reputation) {
 }
 
 /**
+ * lifetimeMoney-Schwellwert für den NÄCHSTEN +1-Rufpunkt (Schritt 4.6,
+ * Review-Befund 1). Reine Anzeige-Ableitung aus state.reputation +
+ * config.PRESTIGE_DIVISOR — die spielende sqrt-Formel steht in game.js
+ * (prestigeGain) und wird hier bewusst NICHT nachgebaut.
+ *
+ * Herleitung: prestigeGain = floor(sqrt(lifetime / Divisor)) - reputation
+ * wird >= 1, sobald sqrt(lifetime / Divisor) >= reputation + 1, also
+ * lifetime >= (reputation + 1)^2 * Divisor (einmaliges Quadrieren + Mal —
+ * keine Formel-Duplikation, nur die Umstellung der Ungleichung).
+ * Beispiel: reputation 0 -> 1^2 * 1M = 1M (wie bisher), reputation 2 ->
+ * 3^2 * 1M = 9M. Vor dem Fix war der Text starr auf 1M — direkt nach einem
+ * Prestige (lifetime schon >= 1M, Gain 0) widersprüchlich.
+ */
+function naechsteRufSchwelle(reputation) {
+  return (reputation + 1) ** 2 * PRESTIGE_DIVISOR;
+}
+
+/**
  * Triviale Ableitung NUR für die Anzeige (Schritt 3.3, bewusst KEINE
  * Spiellogik): wie viele Stufen-Schwellen aus config.PRODUCER_MILESTONES hat
  * der Bestand erreicht (für den Fortschritts-Text)? Der Multiplikator kommt
@@ -418,12 +436,15 @@ export function updateUI(root, state) {
     `Ruf: ${formatNumber(state.reputation)} · +${formatNumber(rufProzent(state.reputation))} % Einnahmen`;
 
   // Gewinn-Vorschau bei Gewinn >= 1, sonst dezenter Hinweistext: der
-  // Schwellwert kommt aus config.PRESTIGE_DIVISOR (formatNumber liefert das
-  // Kurzformat «1M») — keine hartcodierte Zahl.
+  // Schwellwert wird aus state.reputation abgeleitet (naechsteRufSchwelle,
+  // dortige Herleitung) + config.PRESTIGE_DIVISOR (formatNumber liefert das
+  // Kurzformat «9M») — keine hartcodierte Zahl. Bei reputation 0 bleibt es
+  // 1M wie bisher; nach einem Prestige (lifetime schon >= 1M, Gain 0) zeigt
+  // der Text den tatsächlichen nächsten Schwellwert statt eines starren 1M.
   const vorschau = root.querySelector('#prestige-preview');
   vorschau.textContent = prestigeMoeglich
     ? `Beim Neustart: +${formatNumber(gain)} Ruf`
-    : `Verdiene insgesamt ${formatNumber(PRESTIGE_DIVISOR)} $ Einnahmen für den ersten Rufpunkt`;
+    : `Verdiene insgesamt ${formatNumber(naechsteRufSchwelle(state.reputation))} $ Einnahmen für den nächsten Rufpunkt`;
 
   // Aktions-Buttons: Text/Klassen wie im Klick-Handler (geteilter Helfer),
   // disabled nur im RUHEZONE-Modus und nur wenn Prestige nicht möglich ist —

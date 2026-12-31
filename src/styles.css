@@ -129,6 +129,15 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Hinweis-Span in der Verkaufspreis-Zeile («inkl. +X % Ruf», Schritt 4.3;
+   Regel folgt in Schritt 4.6): klein und gedämpft wie .stat-label — die
+   Stat-Hierarchie bleibt Label gedämpft / Wert Akzent, der Hinweis ist
+   reine Ergänzung und soll den Wert nicht überlagern. */
+.stat-hint {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
 /* d) Produzenten-Liste: Cards, umbrechend (auf Handy 1 Spalte) */
 .producers-title {
   font-size: 1.1rem;

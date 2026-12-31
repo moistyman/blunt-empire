@@ -591,13 +591,16 @@ test('updateUI: Prestige-Button — lifetimeMoney 999999 disabled + Hinweistext,
   const button = root.querySelector('#prestige-button');
 
   // Knapp unter der Schwelle (PRESTIGE_DIVISOR = 1M): deaktiviert, statt
-  // Vorschau der dezente Hinweistext (Schwellwert aus config formatiert).
+  // Vorschau der dezente Hinweistext. Bei reputation 0 leitet
+  // naechsteRufSchwelle (render.js, Schritt 4.6) (0+1)^2 * PRESTIGE_DIVISOR
+  // ab -> Erwartung bleibt 1M wie vor dem Fix, nur «nächsten» statt
+  // «ersten» Rufpunkt.
   state.lifetimeMoney = PRESTIGE_DIVISOR - 1;
   updateUI(root, state);
   assert.equal(button.disabled, true, 'lifetimeMoney 999999 < 1M -> disabled');
   assert.equal(
     root.querySelector('#prestige-preview').textContent,
-    `Verdiene insgesamt ${formatNumber(PRESTIGE_DIVISOR)} $ Einnahmen für den ersten Rufpunkt`,
+    `Verdiene insgesamt ${formatNumber(PRESTIGE_DIVISOR)} $ Einnahmen für den nächsten Rufpunkt`,
   );
 
   // Stub-Sicherheit: feuert der Listener trotz disabled (der Stub kennt kein
@@ -614,6 +617,32 @@ test('updateUI: Prestige-Button — lifetimeMoney 999999 disabled + Hinweistext,
   updateUI(root, state);
   assert.equal(button.disabled, false, 'lifetimeMoney 1M -> enabled');
   assert.equal(root.querySelector('#prestige-preview').textContent, 'Beim Neustart: +1 Ruf');
+});
+
+test('updateUI: Hinweistext nach Prestige — rep 2, lifetimeMoney 4M (Gain 0) zeigt Schwellwert «9M» + «nächsten» (Schritt 4.6)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  // Szenario direkt nach einem Prestige: lifetimeMoney ist schon ueber 1M
+  // (hier 4M), Reputation = Gesamt-Ruf -> Gain 0. Der Hinweis darf NICHT
+  // starr 1M zeigen (widersprüchlich), sondern den tatsächlichen nächsten
+  // Schwellwert: (2+1)^2 * PRESTIGE_DIVISOR = 9M (Herleitung in
+  // render.js naechsteRufSchwelle).
+  state.reputation = 2;
+  state.lifetimeMoney = 4 * PRESTIGE_DIVISOR;
+  updateUI(root, state);
+
+  const button = root.querySelector('#prestige-button');
+  assert.equal(button.disabled, true, 'Gain 0 -> Button disabled');
+
+  const hinweis = root.querySelector('#prestige-preview').textContent;
+  assert.ok(hinweis.includes('9M'), `Hinweis enthält Schwellwert «9M» (ist: «${hinweis}»)`);
+  assert.ok(hinweis.includes('nächsten'), `Hinweis formuliert «nächsten» (ist: «${hinweis}»)`);
+  assert.ok(
+    !hinweis.includes(formatNumber(PRESTIGE_DIVISOR)),
+    `Hinweis enthält nicht das alte starre 1M (ist: «${hinweis}»)`
+  );
 });
 
 test('updateUI: zweistufige Bestaetigung — 1. Klick nur Bestaetigungsmodus (ueberlebt updateUI), 2. Klick onPrestige genau einmal (Schritt 4.3)', () => {
