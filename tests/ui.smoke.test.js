@@ -1201,3 +1201,99 @@ test('Schritt 5.3: buildUI-Isolation — Toast-Zustand ueberlebt keinen Neubau (
     assert.deepEqual(toastTexte(root), ['neuer Toast']);
   });
 });
+
+// --- Tester-Ergaenzungen (Verifikation Schritt 5.3) ----------------------------
+
+// Tick-Isolation: updateUI rendert den Toast-Container NIE (sein Code spricht
+// nur Stats/Produzenten/Upgrades/Prestige/Erfolge an) — offene Toasts muessen
+// einen Tick (250 ms) ueberleben und die Auto-Verschwinden-Timer laufen weiter.
+test('Tester: updateUI laesst offenen Toast-Stapel unangetastet (Tick rendert Toasts nie)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  mitFakeToastTimern((fake) => {
+    zeigeToast('alter Toast');
+    zeigeToast('neuer Toast');
+    assert.deepEqual(toastTexte(root), ['neuer Toast', 'alter Toast']);
+
+    // Mehrere Ticks (updateUI): der Stapel darf nicht weggerendert werden.
+    for (let i = 0; i < 3; i += 1) updateUI(root, state);
+    assert.deepEqual(
+      toastTexte(root),
+      ['neuer Toast', 'alter Toast'],
+      'updateUI rendert den Toast-Container nicht — beide Toasts ueberleben den Tick',
+    );
+    assert.equal(fake.ausstehend(), 2, 'beide Auto-Verschwinden-Timer laufen weiter');
+
+    // Auto-Verschwinden funktioniert parallel zu Ticks weiter.
+    assert.equal(fake.ausloesenAeltesten(), true);
+    assert.deepEqual(toastTexte(root), ['neuer Toast'], 'nur der Aelteste ist nach seinem Timer weg');
+  });
+});
+
+// Panel-Zwischenzustand 3/10: eine Zeile pro Config-Eintrag in
+// CONFIG-Reihenfolge (nicht nur «alle ids existieren»), gemischte
+// .unlocked/.locked-Klassen, und der defensive 0-Fall bei fehlendem
+// State-Feld (render.js liest state.unlockedAchievements?.length ?? 0).
+test('Tester: Erfolge-Panel 3/10 gemischt — Zeilen in Config-Reihenfolge, defensive 0 bei fehlendem Feld', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  state.unlockedAchievements = ACHIEVEMENTS.slice(0, 3).map((a) => a.id);
+
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#achievements-title').textContent,
+    'Erfolge 3/10',
+    'X = unlockedAchievements.length, Y = ACHIEVEMENTS.length',
+  );
+
+  const liste = root.querySelector('#achievements-list');
+  assert.deepEqual(
+    liste.children.map((child) => child.dataset.id),
+    ACHIEVEMENTS.map((a) => a.id),
+    'Zeilen in genau der Config-Reihenfolge',
+  );
+  for (const [index, eintrag] of liste.children.entries()) {
+    const freigeschaltet = index < 3;
+    assert.ok(
+      eintrag.className.split(/\s+/).includes(freigeschaltet ? 'unlocked' : 'locked'),
+      `Zeile ${index} (${ACHIEVEMENTS[index].id}): ${freigeschaltet ? '.unlocked' : '.locked'}`,
+    );
+    assert.equal(
+      eintrag.querySelector('.achievement-check').textContent,
+      freigeschaltet ? '✓' : '',
+      `Zeile ${index}: ✓-Zustand`,
+    );
+  }
+
+  // Defensive: fehlt unlockedAchievements (manipulierter State), zeigt die
+  // Ueberschrift 0/10 und alles bleibt .locked — kein Crash.
+  delete state.unlockedAchievements;
+  updateUI(root, state);
+  assert.equal(root.querySelector('#achievements-title').textContent, 'Erfolge 0/10');
+  assert.ok(
+    liste.children.every((eintrag) => eintrag.className.split(/\s+/).includes('locked')),
+    'fehlendes Feld -> alle Zeilen .locked',
+  );
+});
+
+// Text-Funktionen am Rand: erfolgToastText faellt fuer unbekannte ids auf die
+// id zurueck (kein Crash, kein «undefined»); offlineToastText liefert bei
+// NEGATIVER Differenz null wie bei 0 (kein «-X $»-Toast).
+test('Tester: erfolgToastText-Fallback fuer unbekannte ids; offlineToastText negativ -> null', () => {
+  assert.equal(
+    erfolgToastText(ACHIEVEMENTS[0].id),
+    `Erfolg freigeschaltet: ${ACHIEVEMENTS[0].name}`,
+    'bekannte id -> Config-Name',
+  );
+  assert.doesNotThrow(() => erfolgToastText('gibt-es-nicht'), 'unbekannte id crasht nicht');
+  assert.equal(
+    erfolgToastText('gibt-es-nicht'),
+    'Erfolg freigeschaltet: gibt-es-nicht',
+    'unbekannte id -> Fallback auf die id selbst',
+  );
+  assert.equal(offlineToastText(100, 50), null, 'Differenz negativ -> null (kein Toast)');
+  assert.equal(offlineToastText(0, 0), null, 'Differenz 0 -> null');
+});
