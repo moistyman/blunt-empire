@@ -1,0 +1,292 @@
+// Unit-Tests für die Spiel-Logik von Blunt Empire (Meilenstein 1, Schritt 1.2).
+// Lauf: npm test (node --test). Reine Logik-Tests, kein DOM.
+// Floating-Point-Vergleiche laufen über assertApprox mit Toleranz 1e-9 —
+// niemals === auf Gleitkommazahlen.
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { initialState } from '../src/logic/state.js';
+import {
+  click,
+  buy,
+  update,
+  producerPrice,
+  bluntsPerSecond,
+} from '../src/logic/game.js';
+import {
+  CLICK_POWER,
+  SELL_PRICE_BASE,
+  PRICE_FACTOR,
+  PRODUCERS,
+} from '../src/logic/config.js';
+
+const EPSILON = 1e-9;
+
+/** Floating-Point-Vergleich mit Toleranz. */
+function assertApprox(actual, expected, message) {
+  assert.ok(
+    Math.abs(actual - expected) < EPSILON,
+    `${message}: erwartet ≈ ${expected}, bekommen ${actual}`,
+  );
+}
+
+/** Tiefer Klon des Zustands für «State exakt unverändert»-Vergleiche. */
+function snapshot(state) {
+  return structuredClone(state);
+}
+
+const PRODUCER_IDS = PRODUCERS.map((p) => p.id);
+
+describe('initialState (src/logic/state.js)', () => {
+  test('alle Felder sind 0/leer, producerCounts enthält jede Producer-id aus config', () => {
+    const state = initialState();
+    assert.equal(state.money, 0);
+    assert.equal(state.blunts, 0);
+    assert.deepEqual(
+      Object.keys(state.producerCounts).sort(),
+      [...PRODUCER_IDS].sort(),
+      'producerCounts muss genau die config-IDs enthalten',
+    );
+    for (const id of PRODUCER_IDS) {
+      assert.equal(state.producerCounts[id], 0, `Anzahl von ${id} startet bei 0`);
+    }
+    // Vertrag aus state.js: der Zustand besteht genau aus diesen Feldern.
+    assert.deepEqual(Object.keys(state).sort(), ['blunts', 'money', 'producerCounts']);
+  });
+
+  test('jeder Aufruf liefert einen unabhängigen, frischen Zustand', () => {
+    const a = initialState();
+    const b = initialState();
+    assert.notEqual(a, b, 'zwei Aufrufe dürfen sich nicht denselben Objektraum teilen');
+    a.money = 42;
+    a.producerCounts.kumpel = 7;
+    assert.equal(b.money, 0);
+    assert.equal(b.producerCounts.kumpel, 0);
+  });
+});
+
+describe('click (src/logic/game.js)', () => {
+  test('click erhöht blunts um CLICK_POWER und gibt CLICK_POWER zurück, money bleibt 0', () => {
+    const state = initialState();
+    const returned = click(state);
+    assert.equal(returned, CLICK_POWER, 'click gibt die gedrehte Menge zurück');
+    assert.equal(state.blunts, CLICK_POWER, 'ein Klick dreht genau CLICK_POWER Blunts');
+    assert.equal(state.money, 0, 'money darf durch Klicks nicht steigen');
+    assert.deepEqual(state.producerCounts, { kumpel: 0, maschine: 0 });
+  });
+
+  test('mehrfaches Klicken summiert sich auf', () => {
+    const state = initialState();
+    for (let i = 0; i < 5; i += 1) {
+      click(state);
+    }
+    assert.equal(state.blunts, 5 * CLICK_POWER);
+    assert.equal(state.money, 0);
+  });
+});
+
+describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
+  test('1 kumpel über 30 s: genau +3 $, blunts bleibt 0', () => {
+    const state = initialState();
+    state.producerCounts.kumpel = 1;
+    update(state, 30);
+    assertApprox(state.money, 3, 'Geld nach 30 s mit 1 kumpel (0.1/s à 1 $)');
+    assert.equal(state.blunts, 0, 'Reservoir wird komplett verkauft');
+  });
+
+  test('1 maschine über 10 s: +10 $', () => {
+    const state = initialState();
+    state.producerCounts.maschine = 1;
+    update(state, 10);
+    assertApprox(state.money, 10, 'Geld nach 10 s mit 1 maschine (1/s à 1 $)');
+    assert.equal(state.blunts, 0);
+  });
+
+  test('Bruchteil-Sekunden: 0.25 s mit 1 maschine → +0.25 $ (Toleranz 1e-9)', () => {
+    const state = initialState();
+    state.producerCounts.maschine = 1;
+    update(state, 0.25);
+    assertApprox(state.money, 0.25, 'Geld nach 0.25 s mit 1 maschine');
+    assert.equal(state.blunts, 0);
+  });
+
+  test('Bruchteil mit kumpel: 7.5 s → 0.75 $', () => {
+    const state = initialState();
+    state.producerCounts.kumpel = 1;
+    update(state, 7.5);
+    assertApprox(state.money, 0.75, 'Geld nach 7.5 s mit 1 kumpel');
+  });
+
+  test('Reservoir: geklickte Blunts werden beim update vollständig zu SELL_PRICE_BASE verkauft', () => {
+    const state = initialState();
+    for (let i = 0; i < 7; i += 1) {
+      click(state);
+    }
+    update(state, 5);
+    assertApprox(state.money, 7 * SELL_PRICE_BASE, '7 Klick-Blunts à 1 $ verkauft');
+    assert.equal(state.blunts, 0);
+  });
+
+  test('Reservoir + Produktion: 5 Klicks + 1 maschine über 10 s → 15 $', () => {
+    const state = initialState();
+    state.producerCounts.maschine = 1;
+    for (let i = 0; i < 5; i += 1) {
+      click(state);
+    }
+    update(state, 10);
+    assertApprox(state.money, 5 + 10, '5 Klick-Blunts + 10 s Produktion à 1/s verkauft');
+    assert.equal(state.blunts, 0);
+  });
+
+  test('mehrere update-Aufrufe akkumulieren (Zeitbasis, nicht pro Frame)', () => {
+    const state = initialState();
+    state.producerCounts.kumpel = 1;
+    update(state, 10);
+    update(state, 10);
+    update(state, 10);
+    assertApprox(state.money, 3, '3 × 10 s mit 0.1/s ergibt 3 $');
+  });
+
+  test('seconds = 0, negativ, NaN und ±Infinity sind No-ops (State exakt unverändert)', () => {
+    for (const invalid of [0, -5, NaN, Infinity, -Infinity]) {
+      const state = initialState();
+      state.money = 25;
+      state.blunts = 4;
+      state.producerCounts.kumpel = 2;
+      state.producerCounts.maschine = 1;
+      const vor = snapshot(state);
+      update(state, invalid);
+      assert.deepEqual(state, vor, `update(state, ${String(invalid)}) darf nichts ändern`);
+    }
+  });
+});
+
+describe('buy (src/logic/game.js)', () => {
+  test('zu wenig Geld: false und State exakt unverändert (deep-equal)', () => {
+    const state = initialState();
+    state.money = 9.99;
+    state.blunts = 3;
+    const vor = snapshot(state);
+    assert.equal(buy(state, 'kumpel'), false, 'kauf bei money < 10 muss fehlschlagen');
+    assert.deepEqual(state, vor, 'bei Misserfolg darf sich am State nichts ändern');
+  });
+
+  test('genau genug Geld (money = 10): true, money = 0, kumpel-Anzahl = 1', () => {
+    const state = initialState();
+    state.money = 10;
+    assert.equal(buy(state, 'kumpel'), true, 'kauf bei money == price muss gelingen');
+    assertApprox(state.money, 0, 'Geld nach Kauf für genau den Preis');
+    assert.equal(state.producerCounts.kumpel, 1);
+    assert.equal(state.producerCounts.maschine, 0, 'andere Produzenten bleiben unangetastet');
+  });
+
+  test('nach 1 kumpel-Kauf: Preis 11.5 (Toleranz), maschine bleibt 120', () => {
+    const state = initialState();
+    state.money = 10;
+    buy(state, 'kumpel');
+    assertApprox(producerPrice(state, 'kumpel'), 11.5, 'kumpel-Preis nach 1 Kauf = 10 × 1.15');
+    assertApprox(producerPrice(state, 'maschine'), 120, 'maschine-Preis bleibt unverändert');
+  });
+
+  test('maschine für 120 $ kaufen', () => {
+    const state = initialState();
+    state.money = 120;
+    assert.equal(buy(state, 'maschine'), true);
+    assertApprox(state.money, 0, 'Geld nach maschine-Kauf');
+    assert.equal(state.producerCounts.maschine, 1);
+    assertApprox(bluntsPerSecond(state), 1, 'bps nach 1 maschine');
+  });
+
+  test('mehrere Käufe: Preis folgt 1.15^n und money sinkt um den jeweiligen Preis', () => {
+    const state = initialState();
+    state.money = 100;
+    const basePrice = 10; // kumpel
+    for (let n = 0; n < 3; n += 1) {
+      const expectedPrice = basePrice * Math.pow(PRICE_FACTOR, n);
+      assertApprox(producerPrice(state, 'kumpel'), expectedPrice, `Preis vor Kauf #${n + 1}`);
+      assert.equal(buy(state, 'kumpel'), true, `Kauf #${n + 1} muss gelingen`);
+      assert.equal(state.producerCounts.kumpel, n + 1);
+    }
+    // 100 − 10 − 11.5 − 13.225 = 65.275
+    const erwartet =
+      100 - basePrice - basePrice * PRICE_FACTOR - basePrice * PRICE_FACTOR ** 2;
+    assertApprox(state.money, erwartet, 'Restgeld nach 3 kumpel-Käufen');
+    assertApprox(producerPrice(state, 'kumpel'), basePrice * PRICE_FACTOR ** 3, 'Preis nach 3 Käufen');
+  });
+
+  test('unbekannte id: buy und producerPrice werfen Error, State unverändert', () => {
+    const state = initialState();
+    state.money = 1000;
+    const vor = snapshot(state);
+    assert.throws(() => buy(state, 'growbox'), /unbekannt/i, 'buy mit unbekannter id wirft');
+    assert.throws(() => producerPrice(state, 'growbox'), /unbekannt/i, 'producerPrice mit unbekannter id wirft');
+    assert.deepEqual(state, vor, 'bei Error darf sich am State nichts ändern');
+  });
+});
+
+describe('bluntsPerSecond', () => {
+  test('ohne Produzenten: 0', () => {
+    assert.equal(bluntsPerSecond(initialState()), 0);
+  });
+
+  test('Mischbestand: 3 kumpel + 2 maschine → 3×0.1 + 2×1 = 2.3', () => {
+    const state = initialState();
+    state.producerCounts.kumpel = 3;
+    state.producerCounts.maschine = 2;
+    assertApprox(bluntsPerSecond(state), 2.3, 'bps bei Mischbestand');
+  });
+
+  test('nur kumpel: 5 Stück → 0.5', () => {
+    const state = initialState();
+    state.producerCounts.kumpel = 5;
+    assertApprox(bluntsPerSecond(state), 0.5, 'bps bei 5 kumpel');
+  });
+});
+
+describe('Integration: Smoke-Pfad Klicks + Käufe + update', () => {
+  test('dokumentierter Pfad bleibt über mehrere Aufrufe konsistent', () => {
+    const state = initialState();
+
+    // 1) 10 Klicks → Reservoir 10, Geld unverändert
+    for (let i = 0; i < 10; i += 1) {
+      click(state);
+    }
+    assert.equal(state.blunts, 10);
+    assert.equal(state.money, 0);
+
+    // 2) 1 s vergehen: 10 Blunts à 1 $ verkauft → 10 $, Reservoir leer
+    update(state, 1);
+    assertApprox(state.money, 10, 'nach Verkauf der 10 Klick-Blunts');
+    assert.equal(state.blunts, 0);
+
+    // 3) 1. kumpel für 10 $ → 0 $ übrig, Preis steigt auf ~11.5
+    assert.equal(buy(state, 'kumpel'), true);
+    assertApprox(state.money, 0, 'nach 1. kumpel-Kauf');
+    assertApprox(producerPrice(state, 'kumpel'), 11.5, 'kumpel-Preis nach 1. Kauf');
+
+    // 4) 12 Klicks + 30 s mit 1 kumpel (0.1/s): Reservoir 12 + 3 produzierte = 15 $
+    for (let i = 0; i < 12; i += 1) {
+      click(state);
+    }
+    update(state, 30);
+    assertApprox(state.money, 15, 'nach 12 Klicks + 30 s Produktion');
+    assert.equal(state.blunts, 0);
+
+    // 5) 2. kumpel für ~11.5 $ → ~3.5 $ übrig, bps = 0.2
+    assert.equal(buy(state, 'kumpel'), true);
+    assertApprox(state.money, 3.5, 'nach 2. kumpel-Kauf');
+    assert.equal(state.producerCounts.kumpel, 2);
+    assertApprox(bluntsPerSecond(state), 0.2, 'bps mit 2 kumpel');
+
+    // 6) 60 s mit 0.2/s → +12 $ → ~15.5 $
+    update(state, 60);
+    assertApprox(state.money, 15.5, 'nach 60 s mit 2 kumpel');
+    assert.equal(state.blunts, 0);
+
+    // 7) Kaufversuch mit zu wenig Geld (15.5 < 120) ändert nichts
+    const vor = snapshot(state);
+    assert.equal(buy(state, 'maschine'), false);
+    assert.deepEqual(state, vor, 'fehlgeschlagener Kauf lässt den State exakt unverändert');
+  });
+});
