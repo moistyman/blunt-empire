@@ -1,8 +1,8 @@
 // Einstiegspunkt (ES-Module, ohne Build-Tools).
 // DOM-Zugriff nur hier und in src/ui/render.js — src/logic bleibt DOM-frei.
-// - Browser (index.html): UI aufbauen und mit der Logik verdrahten.
-//   Kein Tick hier (Spielschleife kommt in Schritt 1.5), kein Speichern.
-// - Node (node src/main.js): Smoke-Test der reinen Logik, kein DOM.
+// - Browser (index.html): UI aufbauen, mit der Logik verdrahten und per
+//   Spielschleife (Schritt 1.5) ticken. Kein Speichern (Meilenstein 2).
+// - Node (node src/main.js): Smoke-Test der reinen Logik, kein DOM, kein Tick.
 
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
@@ -25,8 +25,25 @@ if (typeof document !== 'undefined') {
     },
   });
   updateUI(root, state);
+
+  // Spielschleife (Schritt 1.5): Tick alle 250 ms. Die Produktion wird nach
+  // VERGANGENER ZEIT berechnet (Differenz von Date.now(), nicht pro Frame
+  // akkumuliert — SPIEL.md): Faellt ein Tick aus (Tab-Wechsel, Shutdown),
+  // rechnet der naechste Tick die ganze Differenz nach. Kein Doppel-Taetseln:
+  // letzterTick wird bei jedem Tick auf jetzt gesetzt.
+  const TICK_INTERVALL_MS = 250;
+  let letzterTick = Date.now();
+  setInterval(() => {
+    const jetzt = Date.now();
+    const vergangenSekunden = (jetzt - letzterTick) / 1000;
+    letzterTick = jetzt;
+    update(state, vergangenSekunden);
+    updateUI(root, state);
+  }, TICK_INTERVALL_MS);
 } else {
   // --- Node-Zweig: Smoke-Test der Logik, lauffaehig mit `node src/main.js` ---
+  // Wichtig: kein setInterval hier — der Tick laeuft NUR im Browser-Zweig oben,
+  // damit der Prozess nach dem Smoke-Test sofort endet.
   console.log('--- Smoke-Test Schritt 1.2 (Logik, ohne UI) ---');
 
   // 1) Frischer Zustand
