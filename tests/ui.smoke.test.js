@@ -1459,3 +1459,167 @@ test('Schritt 5.4: Toast-Slide-in-Klasse .toast-enter nur beim frischen Toast', 
     );
   });
 });
+
+// --- Tester-Ergaenzungen (Verifikation Schritt 5.4) -----------------------------
+//
+// Lücken, die die 5.4-Tests oben NICHT abdecken: das Mini-Fix-Szenario des
+// Auftrags (Tick- UND Ladepfad als Stub), der Text-Identitaets-Randfall des
+// Stat-Pop (Rohwert aendert, Anzeigetext NICHT) und die Remove-Hygiene des
+// pulsieren-Reflow-Tricks (keine Doppel-Klassen bei Folge-Klicks).
+
+// Mini-Fix (Schritt 5.4) Tick-Reihenfolge: update -> pruefeErfolgeUndToaste ->
+// updateUI (main.js, setInterval-Body). Auftragsszenario: bluntsTotal 0, Klick,
+// EIN Tick -> der Panel-Zaehler zeigt im GLEICHEN Bildstand schon 1/10 UND der
+// Freischalt-Toast ist vorhanden. Der Stub kann keinen Browser-Frame messen —
+// wie die 5.3-Szenario-Tests wird der main.js-Pfad hier 1:1 gespiegelt
+// (onClick-Head = click + updateUI, Tick-Body = update + pruefe + updateUI).
+test('Tester 5.4: Mini-Fix Tick — Klick + ein Tick: Panel-Zaehler 1/10 UND Toast im selben Bildstand', () => {
+  const root = useFakeDom();
+  const state = initialState(); // bluntsTotal 0
+  buildUI(root, {
+    onClick: () => {
+      // main.js onClick-Head (Zeilen 102-105): click + updateUI — KEIN
+      // Achievements-Check im Head (der passiert erst im Tick).
+      click(state);
+      updateUI(root, state);
+    },
+    onBuy() {},
+  });
+  assert.equal(state.bluntsTotal, 0, 'Vorbedingung: bluntsTotal 0');
+
+  mitFakeToastTimern(() => {
+    // 1 Klick ueber den echten Listener (pulsieren laeuft nebenbei mit).
+    root.querySelector('#click-area')._listeners.click[0]();
+    assert.equal(state.bluntsTotal, 1, 'Klick zaehlt auf bluntsTotal');
+    assert.equal(
+      root.querySelector('#achievements-title').textContent,
+      `Erfolge 0/${ACHIEVEMENTS.length}`,
+      'Nach dem Klick (vor dem Tick): Zaehler noch 0/10 — der Check laeuft im Tick',
+    );
+    assert.deepEqual(toastTexte(root), [], 'Nach dem Klick: noch kein Toast');
+
+    // Ein Tick — Body gespiegelt (main.js): update -> pruefe -> updateUI.
+    update(state, 0.25); // keine Produzenten: das Reservoir (1) wird verkauft
+    for (const id of checkAchievements(state)) {
+      zeigeToast(erfolgToastText(id));
+    }
+    updateUI(root, state);
+
+    // GLEICHER Bildstand nach dem Tick: Zaehler UND Toast aktuell (zuvor
+    // hinkte der Zaehler dem Toast einen Tick hinterher — genau das fixt 5.4).
+    assert.equal(
+      root.querySelector('#achievements-title').textContent,
+      `Erfolge 1/${ACHIEVEMENTS.length}`,
+      'Mini-Fix: Zaehler zeigt 1/10 im SELBEN Tick-Bildstand wie der Toast',
+    );
+    assert.deepEqual(
+      toastTexte(root),
+      [`Erfolg freigeschaltet: ${ACHIEVEMENTS[0].name}`],
+      'Freischalt-Toast im selben Bildstand vorhanden',
+    );
+    // Der Tick hat tatsaechlich gerechnet (Auto-Verkauf des Reservoirs).
+    assert.equal(root.querySelector('#stat-money').textContent, '1 $');
+  });
+});
+
+// Mini-Fix (Schritt 5.4) Ladepfad: buildUI -> pruefeErfolgeUndToaste ->
+// Offline-Toast -> updateUI (main.js Zeilen 150-155). Der Offline-Toast darf
+// vom SPAETEREN updateUI nicht weggerendert werden (updateUI rendert Toasts
+// nie — hier im konkreten Ladeszenario geprueft), und die newest-first-Queue
+// platziert ihn gemaeß main.js-Kommentar GANZ OBEN (Willkommens-
+// Zusammenfassung zuerst, Erfolgs-Toasts darunter als Sekundaer-Kontext).
+test('Tester 5.4: Mini-Fix Ladepfad — Offline-Toast ueberlebt das letzte updateUI und steht ganz oben', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+
+  mitFakeToastTimern(() => {
+    // Lade-Szenario: Save mit 1 Kumpel (0.1/s), 60 s Offline -> 6 Blunts
+    // verkauft (+6 $ Erloes, bluntsTotal zaehlt auf -> erste-zug faellt frei;
+    // 1 Produzent -> crew faellt frei).
+    const state = initialState();
+    const verdientVor = state.lifetimeMoney; // 0
+    state.producerCounts.kumpel = 1;
+    applyOffline(state, 60);
+
+    // Ladepfad in main.js-Reihenfolge (buildUI lief oben):
+    const neu = checkAchievements(state); // pruefeErfolgeUndToaste
+    assert.deepEqual(neu, ['erste-zug', 'crew'], 'Config-Reihenfolge: erste-zug + crew');
+    for (const id of neu) {
+      zeigeToast(erfolgToastText(id));
+    }
+    const offlineText = offlineToastText(verdientVor, state.lifetimeMoney);
+    assert.notEqual(offlineText, null, 'Vorbedingung: Offline-Erloes > 0 -> Toast');
+    zeigeToast(offlineText); // Offline-Toast ZULETZT (main.js-Entscheidung)
+    updateUI(root, state); // letzter updateUI des Ladepfads
+
+    // Panel-Zaehler synchron zur Freischaltung (kein Tick-Hinterher-Hinken).
+    assert.equal(
+      root.querySelector('#achievements-title').textContent,
+      `Erfolge 2/${ACHIEVEMENTS.length}`,
+      'Mini-Fix: Zaehler 2/10 im selben Bildstand wie die Toaste',
+    );
+    // Alle drei Toasts ueberleben das letzte updateUI; Offline-Toast GANZ
+    // OBEN, die Erfolgs-Toaste in Queue-Reihenfolge (neuester zuerst) darunter.
+    assert.deepEqual(
+      toastTexte(root),
+      [offlineText, erfolgToastText('crew'), erfolgToastText('erste-zug')],
+      'Offline-Toast oben, Erfolgs-Toaste darunter — nach updateUI unveraendert',
+    );
+    assert.equal(toastTexte(root)[0], 'Während du weg warst: +6 $', 'Expliziter Erwartungstext');
+  });
+});
+
+// Stat-Pop vergleicht den ANZEIGE-TEXT, nicht den Rohwert (render.js
+// setzeStatText + gemerkteStatTexte: «Pop nur bei echter TEXTaenderung»).
+// Ändert sich der Rohwert, der Anzeigetext aber NICHT (Bruchteile unterhalb
+// der 2-Nachkommastellen-Aufloesung von formatNumber — im Spiel erreichbar
+// ueber frac-Veraeufe, z. B. 0.1 Blunts/s im 250-ms-Tick), darf NICHT
+// gepulst werden. Die bestehenden 5.4-Tests decken nur Werteaenderungen MIT
+// Textaenderung ab — dieser Randfall war eine echte Luecke.
+test('Tester 5.4: Stat-Pop — Rohwertaenderung bei identischem Anzeigetext: kein Pop', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  const blunts = root.querySelector('#stat-blunts');
+  const hatPop = (knoten) => knoten.className.split(/\s+/).includes('pop');
+
+  // Erstaufnahme mit 0.012 -> «0.01» (formatNumber rundet auf 2 Stellen).
+  state.bluntsTotal = 0.012;
+  updateUI(root, state);
+  assert.equal(blunts.textContent, '0.01', 'Vorbedingung: Anzeigetext 0.01');
+  assert.ok(!hatPop(blunts), 'Aufnahme: kein Pop');
+
+  // Rohwert steigt (0.012 -> 0.014), Text bleibt «0.01» -> KEIN Pop.
+  state.bluntsTotal = 0.014;
+  updateUI(root, state);
+  assert.equal(blunts.textContent, '0.01', 'Anzeigetext unveraendert');
+  assert.ok(!hatPop(blunts), 'identischer Text: kein Pop (nur echte TEXTaenderung pulst)');
+
+  // Echte Textaenderung (0.014 -> 0.02 -> «0.02») -> Pop.
+  state.bluntsTotal = 0.02;
+  updateUI(root, state);
+  assert.equal(blunts.textContent, '0.02');
+  assert.ok(hatPop(blunts), 'Textaenderung: .pop gesetzt');
+});
+
+// pulsieren-Remove/Add-Hygiene: der Reflow-Trick darf bei Folge-Klicks keine
+// Doppel-Klassen akkumulieren (weg-gesetzt-wieder-da, einmal pro Klick). Die
+// bestehenden 5.4-Tests pruefen das Vorhandensein von .pulsed bzw. den
+// Handler-Vertrag, nicht die Sauberheit des Remove-Schritts — hier explizit:
+// nach N Klicks besteht die Klasseliste exakt aus Grundklasse + einmal .pulsed.
+test('Tester 5.4: pulsieren-Remove/Add — Folge-Klicks akkumulieren keine Doppel-Klasse', () => {
+  const root = useFakeDom();
+  const clicks = [];
+  buildUI(root, { onClick: () => clicks.push(1), onBuy() {} });
+  const clickArea = root.querySelector('#click-area');
+
+  for (let i = 0; i < 5; i += 1) {
+    clickArea._listeners.click[0]();
+  }
+  assert.deepEqual(
+    clickArea.className.split(/\s+/).filter(Boolean),
+    ['click-area', 'pulsed'],
+    'Klasseliste nach 5 Klicks: genau einmal .pulsed (Remove-Schritt laeuft)',
+  );
+  assert.equal(clicks.length, 5, 'Handler-Vertrag: genau ein Aufruf pro Klick');
+});
