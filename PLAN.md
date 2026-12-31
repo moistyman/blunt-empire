@@ -370,7 +370,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
   - Test: `node --test` grün; neue Robustheits-Tests (F2-Rettung, Epsilon-Grenze,
     Cap-Clamp, Dedup).
 
-- [ ] **5.6 UI-/Format-Cleanup + Multi-Tab**
+- [x] **5.6 UI-/Format-Cleanup + Multi-Tab**
   - Dateien: `src/ui/render.js`, `src/logic/format.js`, `src/main.js`,
     `src/styles.css`, `tests/**`
   - Ziel: N32-Umnahme (render.js nutzt `erreichteStufen` aus game.js statt
@@ -387,7 +387,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
   - Test: DOM-Stub-Tests ergänzt (Toast-Texte, Singular, Prestige-Warnung,
     Multi-Tab-Sync, savedAt-Plausibilität).
 
-- [ ] **5.7 Tests grün + Meilenstein-Check**
+- [x] **5.7 Tests grün + Meilenstein-Check**
   - Dateien: `tests/*.test.js`
   - Ziel: `node --test` vollständig grün, Meilenstein 5 komplett (Erfolge freischaltbar
     + sichtbar, Toasts, Animationen ohne Reduced-Motion-Verstoß, Backlog abgearbeitet),
@@ -396,3 +396,6 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
 
 ### Nach Meilenstein 5 (kein Schritt)
 - Reviewer prüft Meilenstein 5 gegen SPIEL.md → dann Stopp für Benutzertest.
+- ERLEDIGT: Tester-Abnahme 5.6/5.7 — Teil A 8/8 OK, E2E-Zyklus exakt
+  (Erfolge-Kette bis 6/10 im Szenario, Save-Round-Trip behält Erfolge),
+  Backlog M1/N31-N44/F2/F3/F5 nachgewiesen abgearbeitet; 240/240 Tests grün.
