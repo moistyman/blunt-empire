@@ -76,7 +76,7 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
     `PRODUCERS` ab (keine Hardcodierungen in game.js/render.js).
   - Test: Config-Import zeigt 5 Produzenten; `node --test` grün; UI-Stub zeigt 5 Karten.
 
-- [ ] **2.2 Save-/Load-Logik (rein, ohne DOM)**
+- [x] **2.2 Save-/Load-Logik (rein, ohne DOM)**
   - Dateien: `src/logic/save.js`, `tests/save.test.js`
   - Ziel: `SAVE_VERSION`, `serialize(state)` (JSON inkl. Zeitstempel), `deserialize(json)`
     (validiert; korrupt/falsche Version → `initialState()`), `applyOffline(state, sekunden)`
