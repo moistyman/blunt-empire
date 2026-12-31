@@ -10,14 +10,23 @@
 //             der Offline-Zeit im Browser-Zweig (Schritt 2.3).
 //   state:    der Spielzustand nach Vertrag aus state.js
 //             { money, blunts, bluntsTotal, ownedUpgrades, producerCounts,
-//               lifetimeMoney, reputation } — vollständig, aber ohne Funktionen.
+//               lifetimeMoney, reputation, unlockedAchievements } —
+//             vollständig, aber ohne Funktionen.
 //             Hinweis Schritt 3.1: ownedUpgrades ist ein additives Feld — die
 //             Versionsnummer bleibt bewusst 1, damit Saves aus Meilenstein 2
 //             (ohne das Feld) weiterladen (deserialize defaultet auf []).
 //             Hinweis Schritt 4.1: reputation/lifetimeMoney sind ebenfalls
 //             additives Felder mit Default 0 → SAVE_VERSION bleibt 1.
+//             Hinweis Schritt 5.1: unlockedAchievements ist ein weiteres
+//             additives Feld mit Default [] → SAVE_VERSION bleibt 1.
 
-import { PRODUCERS, CLICK_UPGRADES, SORTEN, OFFLINE_CAP_SECONDS } from './config.js';
+import {
+  PRODUCERS,
+  CLICK_UPGRADES,
+  SORTEN,
+  ACHIEVEMENTS,
+  OFFLINE_CAP_SECONDS,
+} from './config.js';
 import { initialState } from './state.js';
 import { update } from './game.js';
 
@@ -26,13 +35,14 @@ import { update } from './game.js';
  *
  * Versions-Strategie (Backlog F4, Entscheidung Schritt 4.1): ADDITIVE Felder
  * (neue state-Felder mit Default, z. B. ownedUpgrades in 3.1,
- * reputation/lifetimeMoney in 4.1) erfordern KEINE Versions-Erhöhung —
- * deserialize validiert fehlende Felder einzeln und defaultet auf
- * initialState(), alte Saves laden trotzdem unverändert. Die Version erst
- * erhöhen, wenn ein Feld ENTFÄLLT oder sich SEMANTISCH ändert (dann ist ein
- * Altsave nicht mehr interpretierbar und wird verworfen). Eine echte
- * Migrations-Strategie (Altsave → neue Version übersetzen) ist weiterhin
- * nicht nötig und bliebe ein späterer Backlog-Punkt.
+ * reputation/lifetimeMoney in 4.1, unlockedAchievements in 5.1) erfordern
+ * KEINE Versions-Erhöhung — deserialize validiert fehlende Felder einzeln
+ * und defaultet auf initialState(), alte Saves laden trotzdem unverändert.
+ * Die Version erst erhöhen, wenn ein Feld ENTFÄLLT oder sich SEMANTISCH
+ * ändert (dann ist ein Altsave nicht mehr interpretierbar und wird
+ * verworfen). Eine echte Migrations-Strategie (Altsave → neue Version
+ * übersetzen) ist weiterhin nicht nötig und bliebe ein späterer
+ * Backlog-Punkt.
  */
 export const SAVE_VERSION = 1;
 
@@ -41,6 +51,9 @@ const BEKANNTE_UPGRADE_IDS = new Set([
   ...CLICK_UPGRADES.map((u) => u.id),
   ...SORTEN.map((s) => s.id),
 ]);
+
+/** Alle bekannten Erfolgs-ids aus config.ACHIEVEMENTS für die Validierung (Schritt 5.1). */
+const BEKANNTE_ERFOLG_IDS = new Set(ACHIEVEMENTS.map((a) => a.id));
 
 /**
  * Serialisiert einen Spielzustand in einen JSON-String.
@@ -53,6 +66,9 @@ const BEKANNTE_UPGRADE_IDS = new Set([
  * (analog zu producerCounts) — Reihenfolge bleibt erhalten.
  * lifetimeMoney/reputation (Schritt 4.1): additive Felder, werden wie die
  * übrigen Kernfelder direkt übernommen (Validierung passiert beim Load).
+ * unlockedAchievements (Schritt 5.1): analog zu ownedUpgrades werden nur
+ * bekannte Erfolgs-ids (config.ACHIEVEMENTS) übernommen — Reihenfolge bleibt
+ * erhalten (Dedup passiert beim Load, s. deserialize).
  *
  * @param {object} state Spielzustand (nicht mutiert)
  * @param {number} [now=Date.now()] Unix-Timestamp (ms) für savedAt
@@ -66,6 +82,9 @@ export function serialize(state, now = Date.now()) {
   const ownedUpgrades = (Array.isArray(state.ownedUpgrades) ? state.ownedUpgrades : []).filter(
     (id) => BEKANNTE_UPGRADE_IDS.has(id),
   );
+  const unlockedAchievements = (
+    Array.isArray(state.unlockedAchievements) ? state.unlockedAchievements : []
+  ).filter((id) => BEKANNTE_ERFOLG_IDS.has(id));
   return JSON.stringify({
     version: SAVE_VERSION,
     savedAt: now,
@@ -77,6 +96,7 @@ export function serialize(state, now = Date.now()) {
       producerCounts,
       lifetimeMoney: state.lifetimeMoney,
       reputation: state.reputation,
+      unlockedAchievements,
     },
   });
 }
@@ -88,6 +108,33 @@ export function serialize(state, now = Date.now()) {
  */
 function isValidAmount(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * Validiert Erfolgs-ids PER-ID (Schritt 5.1): nur ids aus config.ACHIEVEMENTS
+ * werden durchgelassen, unbekannte ids (manipulierter/alter Save) werden
+ * einzeln verworfen, Duplikate gededupet (erstes Vorkommen gewinnt,
+ * Reihenfolge bleibt erhalten). Kein Array (inkl. fehlendes Feld im Altsave
+ * → undefined) → []. Bewusst NICHT die all-or-nothing-Mechanik von
+ * ownedUpgrades (Backlog N31): neue Felder sollen ab Tag 1 sauber per-id
+ * retten statt bei einem verdächtigen Eintrag alles zu verwerfen.
+ *
+ * @param {unknown} wert der geparste Wert aus dem Save
+ * @returns {string[]} gefilterte, deduppte Erfolgs-ids
+ */
+function filterErfolgIds(wert) {
+  if (!Array.isArray(wert)) {
+    return [];
+  }
+  const gesehen = new Set();
+  const gefiltert = [];
+  for (const id of wert) {
+    if (BEKANNTE_ERFOLG_IDS.has(id) && !gesehen.has(id)) {
+      gesehen.add(id);
+      gefiltert.push(id);
+    }
+  }
+  return gefiltert;
 }
 
 /**
@@ -110,12 +157,17 @@ function isValidAmount(value) {
  *     AUSSCHLIESSLICH bekannte Upgrade-ids (config.CLICK_UPGRADES + config.SORTEN)
  *     enthält — sonst [] (initialState-Default). Abwärtskompatibel: ein alter
  *     Save ohne das Feld → undefined → kein Array → [];
+ *   - unlockedAchievements (Schritt 5.1): PER-ID-Validierung (filterErfolgIds):
+ *     nur bekannte Erfolgs-ids (config.ACHIEVEMENTS) werden durchgelassen,
+ *     unbekannte werden einzeln verworfen, Duplikate gededupet — kein
+ *     Total-Verwurf wie bei ownedUpgrades. Abwärtskompatibel: alter Save ohne
+ *     das Feld → undefined → kein Array → [];
  *   - fehlende Felder -> initialState-Defaults. Abwärtskompatibilität für die
  *     Prestige-Felder (Schritt 4.1): ein alter Save ohne reputation/
  *     lifetimeMoney → undefined → isValidAmount false → Default 0.
  *
  * @param {string} json Save-String wie von serialize()
- * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number>, lifetimeMoney: number, reputation: number }}
+ * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number>, lifetimeMoney: number, reputation: number, unlockedAchievements: string[] }}
  */
 export function deserialize(json) {
   const fallback = initialState();
@@ -156,6 +208,10 @@ export function deserialize(json) {
     // Alter Save ohne die Felder (M2/M3) → undefined → Default 0.
     lifetimeMoney: isValidAmount(saved.lifetimeMoney) ? saved.lifetimeMoney : fallback.lifetimeMoney,
     reputation: isValidAmount(saved.reputation) ? saved.reputation : fallback.reputation,
+    // Erfolgs-Feld (Schritt 5.1): additives Feld, PER-ID-Validierung mit
+    // Dedup (filterErfolgIds). Alter Save ohne das Feld (M2/M3/M4) →
+    // undefined → kein Array → [] (initialState-Default).
+    unlockedAchievements: filterErfolgIds(saved.unlockedAchievements),
   };
   for (const producer of PRODUCERS) {
     const count = saved.producerCounts?.[producer.id];

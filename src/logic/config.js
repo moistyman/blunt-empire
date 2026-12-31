@@ -64,3 +64,35 @@ export const PRESTIGE_BONUS = 0.1;
 // Name der Prestige-Aktion («Neue Stadt» aus SPIEL.md). Bewusst als Spielwert
 // hier und nicht in render.js hardcodiert (Schritt 4.3 nutzt den Export).
 export const PRESTIGE_NAME = 'Neue Stadt';
+
+// --- Meilenstein 5: Erfolge (Design-Entscheidungen aus PLAN.md) ---
+
+// Erfolgs-Liste: REIN DATENGETRIEBEN — Reihenfolge = Anzeigereihenfolge in der
+// UI (Schritt 5.3). KEINE Funktionen hier: die Auswertung von type/target/
+// producerId gegen den State sitzt in src/logic/achievements.js
+// (checkAchievements), aufgerufen im main.js-Tick (Schritt 5.3).
+//
+// Prüftypen (type) und ihre Ziele:
+//   bluntsTotal       state.bluntsTotal >= target (kumulative gedrehte Blunts)
+//   produzentenGesamt Summe ALLER producerCounts-Werte >= target
+//   produzentId       state.producerCounts[producerId] >= target
+//                     (Feld producerId ist Pflicht und verweist auf eine
+//                     PRODUCERS-id aus dieser Config)
+//   upgradesAnzahl    state.ownedUpgrades.length >= target
+//   sortenAlle        JEDE id aus SORTEN liegt in state.ownedUpgrades
+//                     (target: null — «alle Sorten» ist das Ziel, kein
+//                     numerischer Schwellwert nötig)
+//   lifetimeMoney     state.lifetimeMoney >= target
+//   reputation        state.reputation >= target
+export const ACHIEVEMENTS = [
+  { id: 'erste-zug', name: 'Der erste Zug', desc: '1 Blunt gedreht — der Anfang von allem.', type: 'bluntsTotal', target: 1 },
+  { id: 'haendig', name: 'Händig gedreht', desc: '100 Blunts gedreht. Die Finger werden warm.', type: 'bluntsTotal', target: 100 },
+  { id: 'veteran', name: 'Blunt-Veteran', desc: '1000 Blunts gedreht. Echtes Tisch-Urgestein.', type: 'bluntsTotal', target: 1000 },
+  { id: 'crew', name: 'Nicht mehr allein', desc: 'Erster Produzent gekauft. Nicht mehr allein am Tisch.', type: 'produzentenGesamt', target: 1 },
+  { id: 'crew-25', name: 'Crew gestartet', desc: '25 Produzenten insgesamt. Die Crew wächst.', type: 'produzentenGesamt', target: 25 },
+  { id: 'imperium', name: 'Blunt-Imperium', desc: 'Eine Blunt-Fabrik läuft. Das Imperium nimmt Formen an.', type: 'produzentId', producerId: 'fabrik', target: 1 },
+  { id: 'erstes-upgrade', name: 'Erstes Upgrade', desc: 'Erstes Upgrade gekauft. Mehr Power!', type: 'upgradesAnzahl', target: 1 },
+  { id: 'sommelier', name: 'Sommelier', desc: 'Alle Sorten gekauft. Ein wahrer Kenner.', type: 'sortenAlle', target: null },
+  { id: 'millionaer', name: 'Erste Million', desc: '1 Million $ Einnahmen. Die erste ist die schwerste.', type: 'lifetimeMoney', target: 1000000 },
+  { id: 'neuanfang', name: 'Neuanfang', desc: 'Ruf 1 erkämpft. Ein Neuanfang in der neuen Stadt.', type: 'reputation', target: 1 },
+];

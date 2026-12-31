@@ -58,6 +58,8 @@ describe('initialState (src/logic/state.js)', () => {
     // producerCounts abgeleitet).
     // Schritt 4.1: lifetimeMoney (Einnahmen-Basis) und reputation (Prestige-Ruf)
     // ergänzen den Vertrag — beide starten bei 0 und werden nie zurückgesetzt.
+    // Schritt 5.1: unlockedAchievements (freigeschaltete Erfolge, M5) ergänzt
+    // den Vertrag — startet als [] und wird von achievements.js befüllt.
     assert.equal(state.lifetimeMoney, 0, 'Einnahmen-Basis startet bei 0 (Schritt 4.1)');
     assert.equal(state.reputation, 0, 'Prestige-Ruf startet bei 0 (Schritt 4.1)');
     assert.deepEqual(Object.keys(state).sort(), [
@@ -68,6 +70,7 @@ describe('initialState (src/logic/state.js)', () => {
       'ownedUpgrades',
       'producerCounts',
       'reputation',
+      'unlockedAchievements',
     ]);
   });
 

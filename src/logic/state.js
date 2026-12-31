@@ -7,7 +7,7 @@ import { PRODUCERS } from './config.js';
  * Erzeugt einen frischen Spielzustand.
  * Die Produzenten-Anzahlen werden aus config.PRODUCERS abgeleitet (keine doppelten IDs).
  *
- * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number>, lifetimeMoney: number, reputation: number }}
+ * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number>, lifetimeMoney: number, reputation: number, unlockedAchievements: string[] }}
  *   money: verfügbares Geld in $
  *   blunts: Reservoir — gedrehte, noch nicht verkaufte Blunts (wird von update() geleert)
  *   bluntsTotal: kumulativer Zähler — alle Blunts, die je gedreht wurden (Klicks +
@@ -28,6 +28,12 @@ import { PRODUCERS } from './config.js';
  *   reputation: dauerhafter Prestige-Ruf (Schritt 4.1) — akkumuliert über
  *     Prestiges (game.js prestige), wird NIE zurückgesetzt. Jeder Punkt gibt
  *     dauerhaft +PRESTIGE_BONUS Einnahmen (game.js prestigeMultiplier).
+ *   unlockedAchievements: IDs bereits freigeschalteter Erfolge aus
+ *     config.ACHIEVEMENTS (Schritt 5.1, MEILENSTEIN 5) — gefüllt durch
+ *     achievements.js checkAchievements (aufgerufen im main.js-Tick,
+ *     NICHT in game.js update()). Additives Feld mit Default []: wird
+ *     nie zurückgesetzt (auch nicht bei Prestige — Erfolge sind dauerhaft,
+ *     wie bluntsTotal/reputation) und alt-Saves defaulten auf [].
  */
 export function initialState() {
   const producerCounts = {};
@@ -42,5 +48,8 @@ export function initialState() {
     producerCounts,
     lifetimeMoney: 0,
     reputation: 0,
+    // Meilenstein 5 (Schritt 5.1): freigeschaltete Erfolge — additives Feld
+    // mit Default [], gefüllt durch achievements.js checkAchievements.
+    unlockedAchievements: [],
   };
 }
