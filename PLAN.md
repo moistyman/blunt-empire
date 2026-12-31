@@ -69,7 +69,7 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
 
 ### Schritte
 
-- [ ] **2.1 Alle fünf Produzenten in der Konfiguration**
+- [x] **2.1 Alle fünf Produzenten in der Konfiguration**
   - Dateien: `src/logic/config.js` (ggf. `tests/ui.smoke.test.js` anpassen)
   - Ziel: Drei neue Einträge: Growbox (1400 $, 9/s), Gewächshaus (16000 $, 60/s),
     Blunt-Fabrik (200000 $, 500/s) — Werte exakt aus SPIEL.md. Logik/UI leiten alles aus
