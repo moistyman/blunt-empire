@@ -260,5 +260,26 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
     +10 %/Punkt, Reset-Umfang, Saves enthalten Prestige-Felder), PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
+- [ ] **4.6 Review-Nacharbeit: Schwellwert-Hinweis + .stat-hint CSS**
+  - Dateien: `src/ui/render.js`, `src/styles.css`, `tests/ui.smoke.test.js`
+  - Ziel (Review-Befund 1, Wichtig): Der Fallback-Text bei `!canPrestige` leitet den
+    Schwellwert aus `state.reputation` ab: «Verdiene insgesamt X $ Einnahmen für den
+    nächsten Rufpunkt» mit X = (reputation+1)² × PRESTIGE_DIVISOR (formatiert).
+    Aktuell: starr 1M — nach dem ersten Prestige (Gain 0 bei lifetimeMoney ≥ 1M)
+    widersprüchlich.
+  - Ziel (Review-Befund 2, Kosmetisch): CSS-Regel für `.stat-hint` (klein, gedämpft —
+    Analog `.stat-label`), damit «inkl. +X % Ruf» die Stat-Hierarchie nicht stört.
+  - Test: `node --test` grün; ui.smoke ergänzt (rep 2, Gain 0 → Hinweis zeigt «9M»).
+
+### Backlog (Review Meilenstein 4, kosmetisch — für später)
+- N41: F3 (Multi-Tab-LWW) durch Prestige verschärft — zweiter Tab kann reputation/
+  lifetimeMoney eines Prestige überschreiben (Rollback); Priorität vor/mit M5
+- N42: Reservoir beim Prestige ohne Vergütung zerstört (game.js:328) — M5-UX-Option:
+  Vorwarnung im Bestätigungstext oder Auto-Verkauf vor Reset
+- N43: Keine Plausibilitätsobergrenze für Prestige-Felder in deserialize
+  (reputation: 1e308 durchgelassen; konsistent zur money-Behandlung) — optional
+
 ### Nach Meilenstein 4 (kein Schritt)
 - Reviewer prüft Meilenstein 4 gegen SPIEL.md → dann Stopp für Benutzertest.
+- ERLEDIGT: Review «bestanden mit Anmerkungen» (keine kritischen Funde; Wichtig-Befund 1
+  → Fix in 4.6; Befund 2 → mit in 4.6; Befunde 3-5 → Backlog N41-N43), Benutzertest steht aus.
