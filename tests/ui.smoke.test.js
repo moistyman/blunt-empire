@@ -1,5 +1,5 @@
-// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1 und 3.3) mit
-// minimalem Fake-DOM.
+// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3 und 4.3)
+// mit minimalem Fake-DOM.
 // Bewusst ohne Abhängigkeiten (kein jsdom): nur die DOM-APIs, die render.js
 // tatsächlich benutzt (createElement/createTextNode, appendChild/append,
 // textContent, className/id/dataset/type/disabled, addEventListener,
@@ -10,7 +10,15 @@ import assert from 'node:assert/strict';
 import { buildUI, updateUI } from '../src/ui/render.js';
 import { initialState } from '../src/logic/state.js';
 import { click, update } from '../src/logic/game.js';
-import { PRODUCERS, CLICK_UPGRADES, SORTEN } from '../src/logic/config.js';
+import {
+  PRODUCERS,
+  CLICK_UPGRADES,
+  SORTEN,
+  PRESTIGE_NAME,
+  PRESTIGE_BONUS,
+  PRESTIGE_DIVISOR,
+} from '../src/logic/config.js';
+import { formatNumber } from '../src/logic/format.js';
 
 // --- Minimal-Stub -----------------------------------------------------------
 
@@ -511,4 +519,259 @@ test('Tester: alle 5 Produzenten-Karten haben gefuellte Stufen-Anker nach update
       `${producer.id}: Fortschrittstext bei Bestand 0`,
     );
   }
+});
+
+// --- Schritt 4.3: Prestige-UI «Neue Stadt» ------------------------------------
+//
+// Hinweis zur Prozent-Ableitung: Die Anzeige leitet Y aus config ab —
+// reputation × PRESTIGE_BONUS × 100. PRESTIGE_BONUS ist ein Anteil (0.1 =
+// +10 % pro Punkt gem. SPIEL.md), ×100 macht daraus den Prozentwert
+// (reputation 2 -> 20). Die Tests leiten ihre Erwartungswerte ebenfalls aus
+// config ab (keine hartcodierten Prozentzahlen).
+
+test('buildUI: #prestige-Bereich existiert, Titel aus config, Anker + Buttons (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onPrestige() {} });
+
+  const section = root.querySelector('#prestige');
+  assert.ok(section, '#prestige-Sektion existiert');
+  const heading = section.children.find((c) => c.tagName === 'h2');
+  assert.equal(heading.textContent, PRESTIGE_NAME, 'Titel stammt aus config.PRESTIGE_NAME');
+
+  assert.ok(root.querySelector('#prestige-ruf'), '#prestige-ruf-Anker existiert');
+  assert.ok(root.querySelector('#prestige-preview'), '#prestige-preview-Anker existiert');
+
+  const button = root.querySelector('#prestige-button');
+  assert.ok(button, '#prestige-button existiert');
+  // Ruhezustand: Aktions-Text aus PRESTIGE_NAME, bis updateUI lief gesperrt.
+  assert.equal(button.textContent, `${PRESTIGE_NAME} gründen`);
+  assert.equal(button.disabled, true, 'Vor dem ersten updateUI gesperrt');
+
+  const cancel = root.querySelector('#prestige-cancel');
+  assert.ok(cancel, '#prestige-cancel existiert');
+  assert.equal(cancel.textContent, 'Abbrechen');
+  assert.ok(
+    cancel.className.split(/\s+/).includes('hidden'),
+    'Abbrechen-Button ist im Ruhezustand versteckt',
+  );
+});
+
+test('updateUI: Ruf-Anzeige — reputation 0 zeigt «+0 %», reputation 2 «Ruf: 2 · +20 % Einnahmen» (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  // Bei reputation 0 bleibt die Zeile sichtbar — «+0 % Einnahmen».
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#prestige-ruf').textContent,
+    'Ruf: 0 · +0 % Einnahmen',
+  );
+
+  // reputation 2: Y = 2 × PRESTIGE_BONUS × 100 = 20 (aus config abgeleitet,
+  // formatiert wie in render.js).
+  state.reputation = 2;
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#prestige-ruf').textContent,
+    `Ruf: 2 · +${formatNumber(2 * PRESTIGE_BONUS * 100)} % Einnahmen`,
+  );
+  assert.equal(
+    root.querySelector('#prestige-ruf').textContent,
+    'Ruf: 2 · +20 % Einnahmen',
+    'Expliziter Erwartungstext (PLAN.md-Beispiel)',
+  );
+});
+
+test('updateUI: Prestige-Button — lifetimeMoney 999999 disabled + Hinweistext, 1M enabled + Vorschau «+1 Ruf» (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  const button = root.querySelector('#prestige-button');
+
+  // Knapp unter der Schwelle (PRESTIGE_DIVISOR = 1M): deaktiviert, statt
+  // Vorschau der dezente Hinweistext (Schwellwert aus config formatiert).
+  state.lifetimeMoney = PRESTIGE_DIVISOR - 1;
+  updateUI(root, state);
+  assert.equal(button.disabled, true, 'lifetimeMoney 999999 < 1M -> disabled');
+  assert.equal(
+    root.querySelector('#prestige-preview').textContent,
+    `Verdiene insgesamt ${formatNumber(PRESTIGE_DIVISOR)} $ Einnahmen für den ersten Rufpunkt`,
+  );
+
+  // Stub-Sicherheit: feuert der Listener trotz disabled (der Stub kennt kein
+  // natives disabled-Verhalten), darf kein Bestaetigungsmodus starten.
+  button._listeners.click[0]();
+  assert.equal(
+    button.textContent,
+    `${PRESTIGE_NAME} gründen`,
+    'Disabled-Button wechselt nicht in den Bestaetigungsmodus',
+  );
+
+  // Genau an der Schwelle: Gewinn 1 -> aktiv + Vorschau-Text.
+  state.lifetimeMoney = PRESTIGE_DIVISOR;
+  updateUI(root, state);
+  assert.equal(button.disabled, false, 'lifetimeMoney 1M -> enabled');
+  assert.equal(root.querySelector('#prestige-preview').textContent, 'Beim Neustart: +1 Ruf');
+});
+
+test('updateUI: zweistufige Bestaetigung — 1. Klick nur Bestaetigungsmodus (ueberlebt updateUI), 2. Klick onPrestige genau einmal (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  let prestigeCalls = 0;
+  buildUI(root, {
+    onClick() {},
+    onBuy() {},
+    onPrestige: () => {
+      prestigeCalls += 1;
+    },
+  });
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR; // Gewinn 1 -> Button aktiv
+  updateUI(root, state);
+
+  const button = root.querySelector('#prestige-button');
+  const cancel = root.querySelector('#prestige-cancel');
+
+  // Erster Klick: nur Bestaetigungsmodus — kein Prestige.
+  button._listeners.click[0]();
+  assert.equal(prestigeCalls, 0, 'Erster Klick darf onPrestige NICHT aufrufen');
+  assert.equal(button.textContent, 'Wirklich zurücksetzen?', 'Bestaetigungs-Text sichtbar');
+  assert.ok(
+    !cancel.className.split(/\s+/).includes('hidden'),
+    'Abbrechen-Button ist im Bestaetigungsmodus sichtbar',
+  );
+
+  // Der Modus muss updateUI-Aufrufe UEBERLEBEN (der Tick rendert alle 250 ms):
+  // ein Tick setzt den Bestaetigungsmodus nicht zurueck.
+  updateUI(root, state);
+  updateUI(root, state);
+  assert.equal(
+    button.textContent,
+    'Wirklich zurücksetzen?',
+    'updateUI setzt den Bestaetigungsmodus nicht zurueck',
+  );
+  assert.ok(
+    !cancel.className.split(/\s+/).includes('hidden'),
+    'Abbrechen bleibt nach updateUI sichtbar',
+  );
+
+  // Zweiter Klick = Bestaetigen: onPrestige genau EINMAL, zurueck in Ruhezustand.
+  button._listeners.click[0]();
+  assert.equal(prestigeCalls, 1, 'Bestaetigen ruft onPrestige genau einmal auf');
+  assert.equal(button.textContent, `${PRESTIGE_NAME} gründen`, 'Zurueck im Ruhezustand');
+  assert.ok(
+    cancel.className.split(/\s+/).includes('hidden'),
+    'Abbrechen nach Bestaetigen wieder versteckt',
+  );
+});
+
+test('updateUI: Abbrechen faellt in den Ruhezustand zurueck, onPrestige wird nie aufgerufen (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  let prestigeCalls = 0;
+  buildUI(root, {
+    onClick() {},
+    onBuy() {},
+    onPrestige: () => {
+      prestigeCalls += 1;
+    },
+  });
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR;
+  updateUI(root, state);
+
+  const button = root.querySelector('#prestige-button');
+  const cancel = root.querySelector('#prestige-cancel');
+
+  button._listeners.click[0](); // in den Bestaetigungsmodus
+  cancel._listeners.click[0](); // ABBRECHEN
+
+  assert.equal(prestigeCalls, 0, 'Abbrechen darf onPrestige NIE aufrufen');
+  assert.equal(button.textContent, `${PRESTIGE_NAME} gründen`, 'Zurueck im Ruhezustand');
+  assert.ok(cancel.className.split(/\s+/).includes('hidden'), 'Abbrechen wieder versteckt');
+
+  // Ein weiterer Klick waere wieder nur der erste Klick (Ruhezone) — kein
+  // Prestige, weil Bestaetigung inzwischen verworfen wurde.
+  button._listeners.click[0]();
+  assert.equal(prestigeCalls, 0, 'Auch danach bleibt die Aktion unbestaetigt');
+  assert.equal(button.textContent, 'Wirklich zurücksetzen?');
+});
+
+test('updateUI: Rueckfall in den Ruhezustand, wenn Prestige im Bestaetigungsmodus nicht mehr moeglich ist (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR;
+  updateUI(root, state);
+
+  const button = root.querySelector('#prestige-button');
+  button._listeners.click[0](); // in den Bestaetigungsmodus
+  assert.equal(button.textContent, 'Wirklich zurücksetzen?');
+
+  // Prestige wird plötzlich nicht mehr möglich (Gesamt-Ruf 1, besessener Ruf
+  // 1 -> Gewinn 0, z. B. direkt nach einem Prestige): updateUI erzwingt
+  // Ruhezustand + disabled — der Einzige automatische Rueckfall.
+  state.reputation = 1;
+  updateUI(root, state);
+  assert.equal(
+    button.textContent,
+    `${PRESTIGE_NAME} gründen`,
+    'Rueckfall in den Ruhezustand, wenn canPrestige false',
+  );
+  assert.equal(button.disabled, true, 'Button disabled bei Gewinn < 1');
+  const cancel = root.querySelector('#prestige-cancel');
+  assert.ok(cancel.className.split(/\s+/).includes('hidden'), 'Abbrechen wieder versteckt');
+});
+
+test('updateUI: Verkaufspreis-Zeile zeigt den effektiven Preis — reputation 3 «1.3 $/Blunt» + Hinweis, reputation 0 «1 $/Blunt» ohne Hinweis (Schritt 4.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState(); // keine Sorten: salePrice = 1
+
+  // reputation 0: unveraendert «1 $/Blunt», Hinweis versteckt.
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-sale-price').textContent, '1 $/Blunt');
+  const hint = root.querySelector('#stat-sale-hint');
+  assert.ok(hint, '#stat-sale-hint-Anker existiert');
+  assert.ok(
+    hint.className.split(/\s+/).includes('hidden'),
+    'Hinweis bei reputation 0 versteckt',
+  );
+
+  // reputation 3, keine Sorten: effektiver Preis = 1 × (1 + 0.1×3) = 1.3 —
+  // formatiert mit formatNumber (Testwert hier direkt abgeleitet).
+  state.reputation = 3;
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#stat-sale-price').textContent,
+    `${formatNumber(1 * (1 + PRESTIGE_BONUS * 3))} $/Blunt`,
+  );
+  assert.equal(
+    root.querySelector('#stat-sale-price').textContent,
+    '1.3 $/Blunt',
+    'formatNumber(1.3) = «1.3»',
+  );
+  assert.equal(
+    hint.textContent,
+    `inkl. +${formatNumber(3 * PRESTIGE_BONUS * 100)} % Ruf`,
+    'Kurzer Hinweis auf den Ruf-Bonus (gleiche Formatierung wie in render.js)',
+  );
+  assert.ok(!hint.className.split(/\s+/).includes('hidden'), 'Hinweis bei reputation > 0 sichtbar');
+});
+
+test('buildUI: Klick auf Prestige-Buttons ohne onPrestige-Handler wirft nicht (Verdrahtung erst in 4.4) (Schritt 4.3)', () => {
+  // Bisheriger main.js-Stand: handlers haben nur onClick/onBuy — der optionale
+  // Handler darf fehlen, ohne dass ein Klick crashen darf (wie onBuyUpgrade).
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR;
+  updateUI(root, state);
+
+  const button = root.querySelector('#prestige-button');
+  const cancel = root.querySelector('#prestige-cancel');
+  assert.doesNotThrow(() => button._listeners.click[0](), 'Erster Klick (Bestaetigungsmodus)');
+  assert.doesNotThrow(() => cancel._listeners.click[0](), 'Abbrechen-Klick');
+  assert.doesNotThrow(() => button._listeners.click[0](), 'Erster Klick erneut');
+  assert.doesNotThrow(() => button._listeners.click[0](), 'Bestaetigen ohne Handler');
+  assert.equal(button.textContent, `${PRESTIGE_NAME} gründen`, 'Zurueck im Ruhezustand');
 });

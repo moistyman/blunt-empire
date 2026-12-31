@@ -1,12 +1,30 @@
 // Darstellung von Blunt Empire — DOM-Zugriff NUR in diesem File (und src/main.js),
 // niemals in src/logic. Reine Anzeige-Funktionen: keine Spiellogik, ausser
 // Aufrufen von producerPrice()/bluntsPerSecond()/salePrice()/hasUpgrade()/
-// milestoneMultiplier() aus src/logic/game.js und dem Auslesen von state/config.
+// milestoneMultiplier()/prestigeGain()/canPrestige()/prestigeMultiplier() aus
+// src/logic/game.js und dem Auslesen von state/config.
 // Events werden nicht hier verdrahtet, sondern kommen von main.js via handlers
-// ({ onClick, onBuy, onBuyUpgrade }).
+// ({ onClick, onBuy, onBuyUpgrade, onPrestige }).
 
-import { PRODUCERS, PRODUCER_MILESTONES, CLICK_UPGRADES, SORTEN } from '../logic/config.js';
-import { producerPrice, bluntsPerSecond, salePrice, hasUpgrade, milestoneMultiplier } from '../logic/game.js';
+import {
+  PRODUCERS,
+  PRODUCER_MILESTONES,
+  CLICK_UPGRADES,
+  SORTEN,
+  PRESTIGE_NAME,
+  PRESTIGE_BONUS,
+  PRESTIGE_DIVISOR,
+} from '../logic/config.js';
+import {
+  producerPrice,
+  bluntsPerSecond,
+  salePrice,
+  hasUpgrade,
+  milestoneMultiplier,
+  prestigeGain,
+  canPrestige,
+  prestigeMultiplier,
+} from '../logic/game.js';
 import { formatNumber } from '../logic/format.js';
 
 function el(tag, className, text) {
@@ -23,6 +41,49 @@ function statRow(id, label) {
   value.id = id;
   row.append(el('span', 'stat-label', label), value);
   return row;
+}
+
+// --- Prestige-Bestaetigungsmodus (Schritt 4.3) --------------------------------
+//
+// Zustand der zweistufigen Bestaetigung: RUHEZONE (Button «<PRESTIGE_NAME>
+// gründen») <-> BESTAETIGUNG (Button «Wirklich zurücksetzen?» + Abbrechen-
+// Button). Bewusst eine Modul-Variable und kein DOM-Merkmal: updateUI() wird
+// vom Tick alle 250 ms gerufen und darf den Modus NIE einfach zurücksetzen.
+// buildUI() setzt ihn beim (Neu-)Bauen auf RUHEZONE, die Klick-Handler schalten
+// ihn, updateUI() liest ihn — Rückfall nur bei Klick auf Bestätigen/Abbrechen
+// oder wenn Prestige plötzlich nicht mehr möglich ist (updateUI, dort
+// kommentiert).
+
+const RUHEZONE = false;
+const BESTAETIGUNG = true;
+let prestigeBestaetigung = RUHEZONE;
+
+// Text der Aktions-Buttons. «<PRESTIGE_NAME> gründen» leitet den Namen aus
+// config.PRESTIGE_NAME ab (keine Hardcodierung); «Wirklich zurücksetzen?» und
+// «Abbrechen» sind reine UI-Texte ohne Spielwert-Anteil.
+const AKTION_TEXT = `${PRESTIGE_NAME} gründen`;
+const BESTAETIGT_TEXT = 'Wirklich zurücksetzen?';
+const ABBRECHEN_TEXT = 'Abbrechen';
+
+// Schreibt Button-Text/Klassen für beide Prestige-Buttons. Geteilt zwischen
+// buildUI (sofortige Rückmeldung im Klick-Handler) und updateUI (Tick), damit
+// beide denselben Zustand produzieren. Der disabled-Zustand kommt bewusst aus
+// updateUI (canPrestige braucht state, der Klick-Handler hat keins).
+function schreibePrestigeAktionen(button, cancel, bestaetigung) {
+  button.textContent = bestaetigung ? BESTAETIGT_TEXT : AKTION_TEXT;
+  // Warn-Akzent nur im Bestaetigungsmodus (CSS: .prestige-button.warn).
+  button.className = bestaetigung ? 'prestige-button warn' : 'prestige-button';
+  // Abbrechen-Button existiert im DOM immer; sichtbar nur im Bestaetigungs-
+  //modus (CSS: .hidden).
+  cancel.className = bestaetigung ? 'prestige-cancel' : 'prestige-cancel hidden';
+}
+
+// Prozent-Einnahmen-Bonus aus dem Ruf: PRESTIGE_BONUS ist ein Anteil (0.1 =
+// +10 % pro Punkt gem. SPIEL.md), ×100 macht daraus den Prozentwert für die
+// Anzeige (reputation 2 -> 20). Triviale Anzeige-Ableitung aus config —
+// die spielende Formel selbst steht in game.js (prestigeMultiplier).
+function rufProzent(reputation) {
+  return reputation * PRESTIGE_BONUS * 100;
 }
 
 /**
@@ -97,18 +158,26 @@ function upgradeCard(upgrade, handlers) {
  *   b) grosser quadratischer Klick-Bereich (button#click-area)
  *   c) Anzeige-Zeilen: Geld (#stat-money), «Blunts gedreht» (#stat-blunts,
  *      kumulativer Zähler state.bluntsTotal — NICHT das Reservoir, das jeder
- *      Tick leert), Produktion (#stat-rate), Verkaufspreis (#stat-sale-price,
- *      Verkaufspreis-Effekt der Sorten — Schritt 3.3)
+ *      Tick leert), Produktion (#stat-rate), Verkaufspreis (#stat-sale-price —
+ *      seit Schritt 4.3 der EFFETTIVE Preis salePrice × prestigeMultiplier,
+ *      plus Hinweis-Span #stat-sale-hint bei reputation > 0)
  *   d) Produzenten-Liste (#producers): pro Eintrag aus config.PRODUCERS eine
  *      Karte inkl. Stufen-Fortschritt (config.PRODUCER_MILESTONES, Schritt 3.3)
  *   e) Upgrade-Fläche (#upgrades): zwei Gruppen — Klick-Upgrades aus
  *      config.CLICK_UPGRADES und Sorten aus config.SORTEN — je eine Karte mit
  *      Name, Preis und Kauf-Button (Schritt 3.3)
+ *   f) Prestige-Bereich (#prestige, Schritt 4.3): Titel aus
+ *      config.PRESTIGE_NAME, Ruf-Anzeige (#prestige-ruf), Gewinn-Vorschau bzw.
+ *      Hinweistext (#prestige-preview) und die zweistufige Aktion —
+ *      Bestätigen-Button (#prestige-button) plus Abbrechen-Button
+ *      (#prestige-cancel, standardmässig versteckt via .hidden). Die Texte
+ *      kommen aus updateUI, hier stehen nur Struktur und Anker.
  *
  * @param {HTMLElement} root Container-Element (z. B. document.getElementById('app'))
- * @param {{ onClick: () => void, onBuy: (id: string) => void, onBuyUpgrade?: (id: string) => void }} handlers
- *   Callbacks aus main.js. onBuyUpgrade ist optional; main.js verdrahtet ihn
- *   seit Schritt 3.4. Fehlt er, tut der Klick auf Upgrade-Buttons nichts.
+ * @param {{ onClick: () => void, onBuy: (id: string) => void, onBuyUpgrade?: (id: string) => void, onPrestige?: () => void }} handlers
+ *   Callbacks aus main.js. onBuyUpgrade und onPrestige sind optional; main.js
+ *   verdrahtet onPrestige erst in Schritt 4.4. Fehlt ein Handler, tut der
+ *   Klick nichts (kein Throw).
  */
 export function buildUI(root, handlers) {
   root.textContent = ''; // Placeholder-Text aus index.html ersetzen
@@ -126,12 +195,20 @@ export function buildUI(root, handlers) {
   root.appendChild(clickArea);
 
   // c) Anzeige-Zeilen
+  // Verkaufspreis-Zeile bekommt zusaetzlich einen Hinweis-Span fuer den
+  // Prestige-Bonus (Schritt 4.3) — Text/Sichtbarkeit setzt updateUI (nur bei
+  // reputation > 0 sichtbar, sonst .hidden).
+  const salePriceRow = statRow('stat-sale-price', 'Verkaufspreis');
+  const saleHint = el('span', 'stat-hint hidden', '');
+  saleHint.id = 'stat-sale-hint';
+  salePriceRow.appendChild(saleHint);
+
   const stats = el('section', 'stats');
   stats.append(
     statRow('stat-money', 'Geld'),
     statRow('stat-blunts', 'Blunts gedreht'),
     statRow('stat-rate', 'Produktion'),
-    statRow('stat-sale-price', 'Verkaufspreis'),
+    salePriceRow,
   );
   root.appendChild(stats);
 
@@ -165,6 +242,75 @@ export function buildUI(root, handlers) {
     upgrades.appendChild(groupEl);
   }
   root.appendChild(upgrades);
+
+  // f) Prestige-Bereich «Neue Stadt» (Schritt 4.3). Ein Neuaufbau der UI
+  //    setzt den Bestaetigungsmodus zurueck (frischer Spielstand der Ansicht).
+  prestigeBestaetigung = RUHEZONE;
+
+  const prestige = el('section', 'prestige');
+  prestige.id = 'prestige';
+  prestige.appendChild(el('h2', 'prestige-title', PRESTIGE_NAME));
+
+  // Anker fuer updateUI: Ruf-Anzeige und Gewinn-Vorschau/Hinweis.
+  const rufAnzeige = el('p', 'prestige-ruf', '');
+  rufAnzeige.id = 'prestige-ruf';
+  prestige.appendChild(rufAnzeige);
+
+  const vorschau = el('p', 'prestige-preview', '');
+  vorschau.id = 'prestige-preview';
+  prestige.appendChild(vorschau);
+
+  // Zweistufige Aktion (PLAN-Entscheidung, kein window.confirm — mobil
+  // unzuerraetlich): Variante «zwei Buttons» — der Haupt-Button wechselt im
+  // Bestaetigungsmodus von «<PRESTIGE_NAME> gründen» zu «Wirklich
+  // zuruecksetzen?» (Warn-Akzent via .warn), daneben erscheint ein neutraler
+  // Abbrechen-Button (im DOM immer vorhanden, sichtbar via Klassen-Toggle).
+  const aktionen = el('div', 'prestige-actions');
+
+  const prestigeButton = el('button', 'prestige-button', AKTION_TEXT);
+  prestigeButton.type = 'button';
+  prestigeButton.id = 'prestige-button';
+  prestigeButton.disabled = true; // Start gesperrt: updateUI schaltet frei (canPrestige)
+
+  const prestigeCancel = el('button', 'prestige-cancel hidden', ABBRECHEN_TEXT);
+  prestigeCancel.type = 'button';
+  prestigeCancel.id = 'prestige-cancel';
+
+  prestigeButton.addEventListener('click', () => {
+    // Doppelte Absicherung: ein disabled-Button feuert im Browser ohnehin
+    // kein click — der Check faengt den Stub-Testfall und alle Pfade ab, in
+    // denen updateUI noch nicht lief.
+    if (prestigeButton.disabled) {
+      return;
+    }
+    if (prestigeBestaetigung === RUHEZONE) {
+      // Erster Klick (nur im Ruhezustand, Button war aktiv): in den
+      // Bestaetigungsmodus WECHSELN — noch KEIN Prestige.
+      prestigeBestaetigung = BESTAETIGUNG;
+    } else {
+      // Zweiter Klick = Bestaetigen: Handler aufrufen (optional wie
+      // onBuyUpgrade —?.(): fehlt er, passiert nichts, kein Throw) und
+      // zurueck in den Ruhezustand.
+      handlers.onPrestige?.();
+      prestigeBestaetigung = RUHEZONE;
+    }
+    // DOM sofort nachziehen statt auf den naechsten Tick (<= 250 ms) zu
+    // warten — Feedback bei jedem Klick.
+    schreibePrestigeAktionen(prestigeButton, prestigeCancel, prestigeBestaetigung);
+  });
+
+  prestigeCancel.addEventListener('click', () => {
+    // Abbrechen: zurueck in den Ruhezustand, onPrestige wird NIEMALS
+    // aufgerufen (die Aktion ist damit verworfen).
+    prestigeBestaetigung = RUHEZONE;
+    schreibePrestigeAktionen(prestigeButton, prestigeCancel, RUHEZONE);
+  });
+
+  aktionen.appendChild(prestigeButton);
+  aktionen.appendChild(prestigeCancel);
+
+  prestige.appendChild(aktionen);
+  root.appendChild(prestige);
 }
 
 /**
@@ -175,6 +321,17 @@ export function buildUI(root, handlers) {
  *   - Stufen-Fortschritt je Produzent (.milestone-badges/.milestone-text).
  *   - Upgrade-Karten: Besitzt-Zustand (.owned + Button «Besitzt», disabled)
  *     bzw. Bezahlbarkeit via money.
+ * Prestige (Schritt 4.3):
+ *   - Verkaufspreis-Zeile zeigt den EFFETTIVEN Preis (salePrice ×
+ *     prestigeMultiplier, beide aus src/logic) plus Hinweis-Span
+ *     (#stat-sale-hint) bei reputation > 0.
+ *   - Prestige-Bereich (#prestige): Ruf-Anzeige (#prestige-ruf),
+ *     Gewinn-Vorschau/Hinweis (#prestige-preview) und die zweistufige Aktion
+ *     (#prestige-button/#prestige-cancel). Der Bestaetigungsmodus lebt in der
+ *     Modul-Variable prestigeBestaetigung und wird von hier NUR gelesen —
+ *     zurueckgesetzt wird er nie durch einen Tick, sondern nur durch Klick
+ *     (Bestaetigen/Abbrechen, siehe buildUI) oder wenn prestige nicht mehr
+ *     möglich ist (canPrestige false).
  *
  * @param {HTMLElement} root Container-Element (wie bei buildUI)
  * @param {object} state Spielzustand aus src/logic/state.js
@@ -185,9 +342,24 @@ export function updateUI(root, state) {
   // gesetzt (Auto-Verkauf) und würde flackern — Anzeige ist state.bluntsTotal.
   root.querySelector('#stat-blunts').textContent = formatNumber(state.bluntsTotal);
   root.querySelector('#stat-rate').textContent = formatNumber(bluntsPerSecond(state)) + ' Blunts/s';
-  // Verkaufspreis (Schritt 3.3): salePrice() aus src/logic — ohne Sorten
-  // unverändert 1 $/Blunt, mit je Sorte ×2 (max. 16 $).
-  root.querySelector('#stat-sale-price').textContent = formatNumber(salePrice(state)) + ' $/Blunt';
+  // Verkaufspreis (Schritt 4.3): der EFFETTIVE Preis ist salePrice(state) ×
+  // prestigeMultiplier(state) — beide Funktionen aus src/logic/game.js (keine
+  // UI-Formel). salePrice allein waere nur der Sorten-Preis; der Prestige-
+  // Bonus (+10 %/Punkt) kommt aus prestigeMultiplier. Bei reputation 0 ist der
+  // Multiplikator 1 -> Anzeige unverändert zu Schritt 3.3.
+  const effektiverPreis = salePrice(state) * prestigeMultiplier(state);
+  root.querySelector('#stat-sale-price').textContent = formatNumber(effektiverPreis) + ' $/Blunt';
+
+  // Hinweis auf den Ruf-Bonus in der Verkaufspreis-Zeile — nur bei Ruf > 0
+  // sichtbar (sonst .hidden). Gleicher Prozentwert wie die Ruf-Anzeige unten.
+  const saleHint = root.querySelector('#stat-sale-hint');
+  if (state.reputation > 0) {
+    saleHint.textContent = `inkl. +${formatNumber(rufProzent(state.reputation))} % Ruf`;
+    saleHint.className = 'stat-hint';
+  } else {
+    saleHint.textContent = '';
+    saleHint.className = 'stat-hint hidden';
+  }
 
   for (const producer of PRODUCERS) {
     const card = root.querySelector(`.producer-card[data-id="${producer.id}"]`);
@@ -226,4 +398,39 @@ export function updateUI(root, state) {
     button.disabled = owned || state.money < upgrade.price;
     button.textContent = owned ? 'Besitzt' : 'Kaufen · ' + formatNumber(upgrade.price) + ' $';
   }
+
+  // Prestige-Bereich (Schritt 4.3): Ruf-Anzeige, Gewinn-Vorschau/Hinweis und
+  // die zweistufige Aktion. Der Bestaetigungsmodus (Modul-Variable
+  // prestigeBestaetigung) wird HIER NUR GELESEN — ein Tick darf ihn nicht
+  // zurücksetzen. Einzige automatische Rückfallregel: wird Prestige plötzlich
+  // nicht mehr möglich (canPrestige false, z. B. direkt nach einem Prestige),
+  // geht die Ansicht in den Ruhezustand zurück.
+  const gain = prestigeGain(state);
+  const prestigeMoeglich = canPrestige(state);
+  if (prestigeBestaetigung === BESTAETIGUNG && !prestigeMoeglich) {
+    prestigeBestaetigung = RUHEZONE;
+  }
+
+  // Ruf-Anzeige: «Ruf: X · +Y % Einnahmen» — X = state.reputation, Y aus
+  // config.PRESTIGE_BONUS abgeleitet (rufProzent). Bei reputation 0 bleibt die
+  // Zeile sichtbar: «Ruf: 0 · +0 % Einnahmen».
+  root.querySelector('#prestige-ruf').textContent =
+    `Ruf: ${formatNumber(state.reputation)} · +${formatNumber(rufProzent(state.reputation))} % Einnahmen`;
+
+  // Gewinn-Vorschau bei Gewinn >= 1, sonst dezenter Hinweistext: der
+  // Schwellwert kommt aus config.PRESTIGE_DIVISOR (formatNumber liefert das
+  // Kurzformat «1M») — keine hartcodierte Zahl.
+  const vorschau = root.querySelector('#prestige-preview');
+  vorschau.textContent = prestigeMoeglich
+    ? `Beim Neustart: +${formatNumber(gain)} Ruf`
+    : `Verdiene insgesamt ${formatNumber(PRESTIGE_DIVISOR)} $ Einnahmen für den ersten Rufpunkt`;
+
+  // Aktions-Buttons: Text/Klassen wie im Klick-Handler (geteilter Helfer),
+  // disabled nur im RUHEZONE-Modus und nur wenn Prestige nicht möglich ist —
+  // im Bestaetigungsmodus muss «Wirklich zurücksetzen?» immer klickbar
+  // bleiben.
+  const prestigeButton = root.querySelector('#prestige-button');
+  const prestigeCancel = root.querySelector('#prestige-cancel');
+  schreibePrestigeAktionen(prestigeButton, prestigeCancel, prestigeBestaetigung);
+  prestigeButton.disabled = prestigeBestaetigung === RUHEZONE && !prestigeMoeglich;
 }
