@@ -86,6 +86,34 @@ describe('formatNumber — Sonderfälle', () => {
   });
 });
 
+// M1-Kosmetik (Schritt 5.6): «-0»-Guard — rundet ein negativer Wert auf 0
+// (Anzeigetext «0»), faellt das Vorzeichen weg. Quelle: format.js
+// (Betrag-zuerst + Guard am Ende), JSDoc dort.
+describe('formatNumber — «-0»-Guard (Schritt 5.6, M1)', () => {
+  test('Negative, die auf «0» runden, verlieren das Vorzeichen', () => {
+    assert.equal(formatNumber(-0.0000001), '0', 'Auftragswert: -0.0000001 → «0», nicht «-0»');
+    assert.equal(formatNumber(-0.001), '0');
+    assert.equal(formatNumber(-0.0049), '0', 'toFixed(2) → "0.00" → trimZeros → «0»');
+    assert.equal(formatNumber(-0.004), '0');
+    assert.equal(formatNumber(-0), '0', 'JS: -0 < 0 ist false — lief schon vorher als «0»');
+  });
+
+  test('Kleine Negative MIT Darstellung behalten das Vorzeichen', () => {
+    assert.equal(formatNumber(-0.005), '-0.01', 'Rundung ergibt «0.01» ≠ «0» → Vorzeichen bleibt');
+    assert.equal(formatNumber(-0.01), '-0.01');
+    assert.equal(formatNumber(-0.5), '-0.5');
+    assert.equal(formatNumber(-1), '-1');
+    assert.equal(formatNumber(0.001), '0', 'Positiv unveraendert (Guard ist negativ-spezifisch)');
+  });
+
+  test('Grosse Betraege bleiben unveraendert — der Guard wirkt nur auf «0»', () => {
+    assert.equal(formatNumber(-1234), '-1.2K');
+    assert.equal(formatNumber(-1e6), '-1M');
+    assert.equal(formatNumber(-5.6e9), '-5.6B');
+    assert.equal(formatNumber(-999.999), '-1K', 'Rundung ueber 1000: Betrag «1K» ≠ «0» → Vorzeichen bleibt');
+  });
+});
+
 describe('formatNumber — Rückgabetyp', () => {
   test('jede Rückgabe ist ein String (auch für Sonderwerte)', () => {
     const faelle = [

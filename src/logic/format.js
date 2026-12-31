@@ -48,20 +48,27 @@ function formatShort(abs) {
  *   (999.999 -> "1K" statt "1000") — laut Auftrag akzeptabel.
  * - Negative Werte werden mit Vorzeichen formatiert (-1234 -> "-1.2K");
  *   im Spiel nicht erwartet, aber ein Crash ist nicht erlaubt.
+ *   M1-Guard (Schritt 5.6): rundet ein negativer Wert auf 0, faellt das
+ *   Vorzeichen weg (-0.001 -> "0", nicht "-0") — «-0» wäre irreführend.
  * - NaN/Infinity werden als Text durchgereicht ("NaN", "Infinity") — nie ein Wurf.
  */
 export function formatNumber(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return String(n);
 
-  const sign = n < 0 ? '-' : '';
   const abs = Math.abs(n);
-
+  let betrag;
   if (abs < 1000) {
     const rounded = Number(abs.toFixed(2)); // auf 2 Nachkommastellen runden
-    if (rounded >= 1000) return sign + formatShort(rounded); // z. B. 999.999 -> "1K"
-    return sign + trimZeros(abs.toFixed(2));
+    betrag = rounded >= 1000 ? formatShort(rounded) : trimZeros(abs.toFixed(2)); // z. B. 999.999 -> "1K"
+  } else {
+    betrag = formatShort(abs);
   }
 
-  return sign + formatShort(abs);
+  // M1 «-0»-Guard (Schritt 5.6): wird der Betrag textlich «0» (kleine
+  // Negative, z. B. -0.001 -> "0.00" -> "0"), haengt das Vorzeichen NICHT
+  // mehr an — «-0» wäre für den Spieler irreführend. Beträge >= 1000 sind
+  // nie «0», für sie ist der Guard wirkungslos. (-0 selbst ist in JS nicht
+  // < 0 und lief schon vorher als «0».)
+  return n < 0 && betrag !== '0' ? `-${betrag}` : betrag;
 }

@@ -43,21 +43,76 @@ if (typeof document !== 'undefined') {
     }
   }
 
-  /** Schreibt den aktuellen State in den localStorage (serialize setzt savedAt = jetzt). */
+  // Multi-Tab-Sync-Tracking (Schritt 5.6, F3/N41): Referenz-Zeitstempel fuer
+  // die Adoptions-Entscheidung im storage-Listener unten.
+  //   - letzterEigenerAutosave: Zeitpunkt des letzten EIGENEN Schreibtens in
+  //     diesen Key (nur bei erfolgreichem setItem nachgezogen — ein
+  //     fehlgeschlagener Write wurde von keinem fremden Tab gesehen);
+  //   - stateSavedAt: savedAt des Saves, aus dem der AKTUELLE State stammt
+  //     (beim Laden gesetzt, bei jeder Adoption nachgezogen).
+  // Adoptiert wird nur bei STRENG neuer fremder savedAt gegen beide Werte.
+  let letzterEigenerAutosave = 0;
+  let stateSavedAt = 0;
+
+  /** Schreibt den aktuellen State in den localStorage (savedAt = jetzt). */
   function speichere(state) {
+    const jetzt = Date.now();
     try {
-      localStorage.setItem(SAVE_KEY, serialize(state));
+      localStorage.setItem(SAVE_KEY, serialize(state, jetzt));
+      letzterEigenerAutosave = jetzt; // Multi-Tab-Tracking: nur erfolgreiche Writes zaehlen
     } catch (fehler) {
       warnStorageFehler(fehler);
     }
   }
 
-  // Start-Reihenfolge (Schritt 2.3):
+  /**
+   * Liest savedAt aus einem rohen Save-String (Schritt 5.6, F5-Buendelung:
+   * geteilt fuer Start-Laden UND storage-Listener — kein doppelter
+   * Parse-Guard mehr). JSON-Kaputt oder fehlendes/ungültiges savedAt (keine endliche
+   * Zahl) -> null; der State-Fallback kommt dabei NICHT aus dieser Funktion
+   * (deserialize liefert ihn, Schritt 5.5/F2) — hier geht es nur um den
+   * Zeitstempel.
+   *
+   * @param {string} rohSave Save-String (localStorage-Wert oder newValue eines storage-Events)
+   * @returns {number|null} numerisch gueltiges savedAt oder null
+   */
+  function savedAtAusRohSave(rohSave) {
+    try {
+      const savedAt = JSON.parse(rohSave).savedAt;
+      return typeof savedAt === 'number' && Number.isFinite(savedAt) ? savedAt : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Offline-Fenster in Sekunden aus savedAt (Schritt 5.6, F5-Buendelung +
+   * Plausibilitaets-Guard — schliesst die dokumentierte 5.5-Restkante): nur
+   * 0 < savedAt <= jetzt zaehlt als vergangene Zeit, alles andere (0,
+   * negativ, Zukunft, null/NaN) -> 0 Sekunden. Vor 5.6 gewaehrte eine
+   * Manipulation auf savedAt = 0/negativ ein Cap-Fenster (8 h Bonus) — der
+   * bisherige typeof/finite-Guard liess numerisch gueltige, unsinnige Werte
+   * durch. Zukunft (savedAt > jetzt) waere ein negatives Fenster und lief
+   * bisher ohnehin ins applyOffline-No-op — hier jetzt explizit 0.
+   *
+   * @param {number|null} savedAt von savedAtAusRohSave (oder eine Zahl)
+   * @param {number} jetzt Referenzzeitstempel (Date.now())
+   * @returns {number} Sekunden (>= 0) fuer applyOffline
+   */
+  function offlineSekundenAusSavedAt(savedAt, jetzt) {
+    if (!Number.isFinite(savedAt) || savedAt <= 0 || savedAt > jetzt) {
+      return 0;
+    }
+    return (jetzt - savedAt) / 1000;
+  }
+
+  // Start-Reihenfolge (Schritt 2.3, seit 5.6/F5 via Helfer gebuendelt):
   // 1) Liegt ein Save im localStorage? -> deserialize() (robust, korrupt/Version
   //    abweichend -> initialState()-Fallback aus der Logik).
-  // 2) Vergangene Zeit = jetzt - savedAt. deserialize() gibt nur den State
-  //    zurück, daher wird das JSON hier EINMAL extra geparst, um savedAt zu
-  //    bekommen; ungültig/fehlend -> 0 s Offline (kein Doppel-Taetseln).
+  // 2) Vergangene Zeit = jetzt - savedAt via savedAtAusRohSave() +
+  //    offlineSekundenAusSavedAt() (Plausibilitaet: nur 0 < savedAt <= jetzt,
+  //    sonst 0 s — siehe dort). deserialize() gibt nur den State zurueck,
+  //    daher wird das JSON einmal extra geparst (kein Doppel-Taetseln).
   // 3) applyOffline(state, sekunden) rechnet den Offline-Ertrag — der Cap
   //    (OFFLINE_CAP_SECONDS = 28800 s) kommt aus src/logic, nicht aus main.js.
   //    Schritt 5.3: zusaetzlich wird lifetimeMoney VOR applyOffline
@@ -72,16 +127,12 @@ if (typeof document !== 'undefined') {
   if (rohSave !== null) {
     state = deserialize(rohSave);
     lifetimeMoneyVorOffline = state.lifetimeMoney;
-    let offlineSekunden = 0;
-    try {
-      const savedAt = JSON.parse(rohSave).savedAt;
-      if (typeof savedAt === 'number' && Number.isFinite(savedAt)) {
-        offlineSekunden = (Date.now() - savedAt) / 1000;
-      }
-    } catch {
-      offlineSekunden = 0; // JSON-Kaputt: deserialize() hat bereits den Fallback geliefert
-    }
-    applyOffline(state, offlineSekunden);
+    const savedAt = savedAtAusRohSave(rohSave);
+    applyOffline(state, offlineSekundenAusSavedAt(savedAt, Date.now()));
+    // Multi-Tab-Tracking (Schritt 5.6/F3): der State stammt aus genau diesem
+    // Save — savedAt als Adoptions-Referenz merken (ungültig -> 0, wie der
+    // bisherige Guard; ein Save ohne verwertbares savedAt wird nie adoptiert).
+    stateSavedAt = savedAt ?? 0;
   } else {
     state = initialState();
   }
@@ -153,6 +204,43 @@ if (typeof document !== 'undefined') {
     zeigeToast(offlineText); // Differenz 0 -> offlineToastText null -> KEIN Toast
   }
   updateUI(root, state);
+
+  // Multi-Tab-Sync (Schritt 5.6, F3/N41): Ein Fremder Tab schreibt den
+  // Save -> storage-Event -> State adoptieren, NUR wenn der fremde savedAt
+  // STRENG neuer ist als BEIDE eigenen Referenzen (letzter eigener Autosave
+  // + savedAt des aktuellen States). Aeltere/gleichwertige fremde Saves
+  // werden verworfen — ein eigener, neuerer Stand darf nicht zurueckgebaut
+  // werden. Kein applyOffline beim Adoptieren: der andere Tab laeuft LIVE
+  // (sein savedAt ist frischer, aber die Zeit ist schon in SEINEM Spiel
+  // verrechnet — eine Offline-Nachzahlung hier wuerde die Zeit doppeln).
+  // Kein buildUI-Neubau (nur updateUI): Events/Modi/Toasts bleiben stehen,
+  // der Container wird nicht weggerendert. Erfolgs-Toasts holt der naechste
+  // Tick (<= 250 ms) ohnehin per checkAchievements nach.
+  //
+  // Ping-Pong-Argument: Die Adoption selbst schreibt NICHT und storage-
+  // Events feuern nur in ANDEREN Tabs — ein fremder Write loest hier also
+  // hoechstens EINE Adoption aus, ohne Event-Verstaerkung. Der eigene
+  // naechste Autosave ueberschreibt den adoptierten State nach normaler
+  // Logik mit dem eigenen (fortgeschrittenen) Stand; da beide Tabs
+  // denselben Spielstand halten, konvergieren sie gegenseitig — kein
+  // Endlos-Loop, Taktung bleibt das normale Autosave-Intervall (10 s).
+  window.addEventListener('storage', (event) => {
+    // Nur unser Key und nur echte Writes (newValue null = Loeschung: kein
+    // neuerer Spielstand, verwerfen).
+    if (event.key !== SAVE_KEY || event.newValue === null) return;
+    const fremdSavedAt = savedAtAusRohSave(event.newValue);
+    // Kein verwertbarer Zeitstempel (korrupt/manipuliert): Recency nicht
+    // bewertbar -> NICHT adoptieren (deserialize wuerde den State retten,
+    // aber eine blinde Adoption wuerde einen neueren eigenen Stand
+    // unbeabsichtigt ueberschreiben).
+    if (fremdSavedAt === null) return;
+    // Adoption nur bei STRENG neuer fremder savedAt gegen beide eigenen
+    // Referenzen — gleichalt oder aelter wird verworfen.
+    if (fremdSavedAt <= letzterEigenerAutosave || fremdSavedAt <= stateSavedAt) return;
+    state = deserialize(event.newValue);
+    stateSavedAt = fremdSavedAt; // Referenz nachziehen (Ping-Pong-Schutz)
+    updateUI(root, state); // nur Anzeige — KEIN applyOffline, kein buildUI
+  });
 
   // Spielschleife (Schritt 1.5): Tick alle 250 ms. Die Produktion wird nach
   // VERGANGENER ZEIT berechnet (Differenz von Date.now(), nicht pro Frame

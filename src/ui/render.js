@@ -28,6 +28,8 @@ import {
   bluntsPerSecond,
   salePrice,
   hasUpgrade,
+  erreichteStufen,
+  clickPower,
   milestoneMultiplier,
   prestigeGain,
   canPrestige,
@@ -50,6 +52,16 @@ function statRow(id, label) {
   value.id = id;
   row.append(el('span', 'stat-label', label), value);
   return row;
+}
+
+// M1-Kosmetik (Schritt 5.6): «Blunt»/«Blunts» korrekt Ein-/Mehrzahl —
+// entscheidet am ANZEIGE-TEXT (formatNumber), nicht am Rohwert: sind 1 und
+// «1» als Anzeige identisch, soll auch die Einheit im Singular stehen
+// («1 Blunt/s», «1 Blunt/Klick»). Reine Anzeige-Ableitung, keine Logik;
+// gilt fuer die Produktions-Rate («…/s») und die Klickstaerke («…/Klick»).
+function bluntsText(menge) {
+  const anzeige = formatNumber(menge);
+  return `${anzeige} Blunt${anzeige === '1' ? '' : 's'}`;
 }
 
 // --- Prestige-Bestaetigungsmodus (Schritt 4.3) --------------------------------
@@ -272,15 +284,18 @@ export function offlineToastText(verdientVor, verdientNach) {
 
 /**
  * Triviale Ableitung NUR für die Anzeige (Schritt 3.3, bewusst KEINE
- * Spiellogik): wie viele Stufen-Schwellen aus config.PRODUCER_MILESTONES hat
- * der Bestand erreicht (für den Fortschritts-Text)? Der Multiplikator kommt
- * seit der Review-Nacharbeit zu 3.3 NICHT mehr aus einer hier duplizierten
- * 2^erreichte-Formel, sondern aus dem Export milestoneMultiplier() aus
- * src/logic/game.js — dieselbe Quelle wie bluntsPerSecond(), kein
- * Divergenz-Risiko. Die Rate selbst kommt unverändert aus bluntsPerSecond().
+ * Spiellogik): wie viele Stufen hat der Bestand erreicht (für den
+ * Fortschritts-Text)? Seit Schritt 5.6 (N32-Umnahme) kommt die Stufen-Zählung
+ * NICHT mehr aus einer hier duplizierten Filter-Logik über
+ * config.PRODUCER_MILESTONES, sondern aus dem Export erreichteStufen() aus
+ * src/logic/game.js — dieselbe Quelle wie milestoneMultiplier()/
+ * bluntsPerSecond(), kein Divergenz-Risiko. Der Multiplikator kommt aus
+ * milestoneMultiplier(), die nächste Schwelle (Anzeige-Reihenfolge) aus
+ * config.PRODUCER_MILESTONES. Die Rate selbst kommt unverändert aus
+ * bluntsPerSecond().
  */
 function milestoneInfo(count) {
-  const erreicht = PRODUCER_MILESTONES.filter((schwelle) => count >= schwelle).length;
+  const erreicht = erreichteStufen(count);
   return { erreicht, multiplier: milestoneMultiplier(count), naechste: PRODUCER_MILESTONES[erreicht] };
 }
 
@@ -294,7 +309,9 @@ function producerCard(producer, handlers) {
   const meta = el('p', 'producer-meta');
   const count = el('span', 'producer-count');
   meta.append(count, document.createTextNode(' · '));
-  meta.appendChild(el('span', 'producer-rate', formatNumber(producer.bluntsPerSecond) + ' Blunts/s'));
+  // M1 (Schritt 5.6): Ein-/Mehrzahl via bluntsText — die Basisrate der Karte
+  // kommt unverändert aus config (producer.bluntsPerSecond).
+  meta.appendChild(el('span', 'producer-rate', bluntsText(producer.bluntsPerSecond) + '/s'));
   card.appendChild(meta);
 
   // Stufen-Anzeige (Schritt 3.3): Badge (aktuelles ×2-Bundle, z. B. «×2 ✓»)
@@ -342,9 +359,11 @@ function upgradeCard(upgrade, handlers) {
  *   b) grosser quadratischer Klick-Bereich (button#click-area)
  *   c) Anzeige-Zeilen: Geld (#stat-money), «Blunts gedreht» (#stat-blunts,
  *      kumulativer Zähler state.bluntsTotal — NICHT das Reservoir, das jeder
- *      Tick leert), Produktion (#stat-rate), Verkaufspreis (#stat-sale-price —
- *      seit Schritt 4.3 der EFFETTIVE Preis salePrice × prestigeMultiplier,
- *      plus Hinweis-Span #stat-sale-hint bei reputation > 0)
+ *      Tick leert), Produktion (#stat-rate), Klickstärke (#stat-click-power,
+ *      Schritt 5.6/N33 — clickPower() aus src/logic) und Verkaufspreis
+ *      (#stat-sale-price — seit Schritt 4.3 der EFFETTIVE Preis
+ *      salePrice × prestigeMultiplier, plus Hinweis-Span #stat-sale-hint bei
+ *      reputation > 0)
  *   d) Produzenten-Liste (#producers): pro Eintrag aus config.PRODUCERS eine
  *      Karte inkl. Stufen-Fortschritt (config.PRODUCER_MILESTONES, Schritt 3.3)
  *   e) Upgrade-Fläche (#upgrades): zwei Gruppen — Klick-Upgrades aus
@@ -352,10 +371,12 @@ function upgradeCard(upgrade, handlers) {
  *      Name, Preis und Kauf-Button (Schritt 3.3)
  *   f) Prestige-Bereich (#prestige, Schritt 4.3): Titel aus
  *      config.PRESTIGE_NAME, Ruf-Anzeige (#prestige-ruf), Gewinn-Vorschau bzw.
- *      Hinweistext (#prestige-preview) und die zweistufige Aktion —
- *      Bestätigen-Button (#prestige-button) plus Abbrechen-Button
- *      (#prestige-cancel, standardmässig versteckt via .hidden). Die Texte
- *      kommen aus updateUI, hier stehen nur Struktur und Anker.
+ *      Hinweistext (#prestige-preview), Verfall-Warnung (#prestige-verfall,
+ *      Schritt 5.6/N42 — im Bestaetigungsmodus bei Reservoir > 0) und die
+ *      zweistufige Aktion — Bestätigen-Button (#prestige-button) plus
+ *      Abbrechen-Button (#prestige-cancel, standardmässig versteckt via
+ *      .hidden). Die Texte kommen aus updateUI, hier stehen nur Struktur und
+ *      Anker.
  *   g) Erfolge-Panel (#achievements, Schritt 5.3): Überschrift
  *      (#achievements-title, Text «Erfolge X/Y» setzt updateUI) plus Liste
  *      (#achievements-list) — eine Zeile pro Eintrag aus config.ACHIEVEMENTS
@@ -378,7 +399,9 @@ function upgradeCard(upgrade, handlers) {
  *   Klick nichts (kein Throw).
  */
 export function buildUI(root, handlers) {
-  root.textContent = ''; // Placeholder-Text aus index.html ersetzen
+  // Leert den Container: index.html#app ist von Anfang an leer — das Leeren
+  // dient dem Neuaufbau (altes UI entfernen), nicht einem Placeholder.
+  root.textContent = '';
 
   // a) Kopfbereich
   const header = el('header', 'app-header');
@@ -409,10 +432,13 @@ export function buildUI(root, handlers) {
   salePriceRow.appendChild(saleHint);
 
   const stats = el('section', 'stats');
+  // Klickstaerke-Zeile (Schritt 5.6, N33): macht clickPower() (Klick-Upgrades)
+  // sichtbar — Anker #stat-click-power, Text setzt updateUI.
   stats.append(
     statRow('stat-money', 'Geld'),
     statRow('stat-blunts', 'Blunts gedreht'),
     statRow('stat-rate', 'Produktion'),
+    statRow('stat-click-power', 'Klickstärke'),
     salePriceRow,
   );
   root.appendChild(stats);
@@ -478,6 +504,15 @@ export function buildUI(root, handlers) {
   const vorschau = el('p', 'prestige-preview', '');
   vorschau.id = 'prestige-preview';
   prestige.appendChild(vorschau);
+
+  // Verfall-Warnung (Schritt 5.6, N42): im Bestaetigungsmodus sichtbar, wenn
+  // noch unverkaufte Blunts im Reservoir liegen — prestige() setzt state.blunts
+  // auf 0, OHNE zu verkaufen (DESIGN-Entscheidung: Warnung, KEIN Auto-Verkauf).
+  // Struktur + Anker hier (standardmaessig versteckt via .hidden), Text und
+  // Sichtbarkeit setzt updateUI (liest prestigeBestaetigung + state.blunts).
+  const verfall = el('p', 'prestige-verfall hidden', '');
+  verfall.id = 'prestige-verfall';
+  prestige.appendChild(verfall);
 
   // Zweistufige Aktion (PLAN-Entscheidung, kein window.confirm — mobil
   // unzuerraetlich): Variante «zwei Buttons» — der Haupt-Button wechselt im
@@ -576,7 +611,9 @@ export function buildUI(root, handlers) {
  *     prestigeMultiplier, beide aus src/logic) plus Hinweis-Span
  *     (#stat-sale-hint) bei reputation > 0.
  *   - Prestige-Bereich (#prestige): Ruf-Anzeige (#prestige-ruf),
- *     Gewinn-Vorschau/Hinweis (#prestige-preview) und die zweistufige Aktion
+ *     Gewinn-Vorschau/Hinweis (#prestige-preview), Verfall-Warnung
+ *     (#prestige-verfall, Schritt 5.6/N42: nur im Bestaetigungsmodus bei
+ *     Reservoir > 0) und die zweistufige Aktion
  *     (#prestige-button/#prestige-cancel). Der Bestaetigungsmodus lebt in der
  *     Modul-Variable prestigeBestaetigung und wird von hier NUR gelesen —
  *     zurueckgesetzt wird er nie durch einen Tick, sondern nur durch Klick
@@ -589,12 +626,18 @@ export function buildUI(root, handlers) {
  * Toasts (Schritt 5.3):
  *   - werden von hier NICHT gerendert — zeigeToast owns den
  *     #toast-container-Inhalt, damit der Tick offene Toasts nicht wegrendert.
- * Stats (Schritt 5.4):
- *   - die vier .stat-value-Knoten laufen durch setzeStatText: Text wie
+ * Stats (Schritt 5.4, erweitert 5.6):
+ *   - die funf .stat-value-Knoten (Geld, Blunts gedreht, Produktion,
+ *     Klickstaerke, Verkaufspreis) laufen durch setzeStatText: Text wie
  *     bisher, PLUS Pop-Klasse (.pop, CSS-Animation stat-pop) nur bei
  *     ECHTER Aenderung des angezeigten Textes gegen die gemerkteStatTexte-
  *     Liste (Modul-State, von buildUI zurueckgesetzt) — derselbe Wert
  *     ueber mehrere Ticks pulst nicht.
+ *   - N33 (Schritt 5.6): neue Zeile #stat-click-power zeigt clickPower() aus
+ *     src/logic/game.js (formatiert, Einheit «/Klick»).
+ *   - M1 (Schritt 5.6): die Rate-Anzeigen («…/s», «…/Klick») nutzen
+ *     bluntsText() — korrekte Ein-/Mehrzahl («1 Blunt/s»), entschieden am
+ *     Anzeigetext; auch der producer-rate-Text in producerCard() zieht mit.
  *
  * @param {HTMLElement} root Container-Element (wie bei buildUI)
  * @param {object} state Spielzustand aus src/logic/state.js
@@ -606,7 +649,13 @@ export function updateUI(root, state) {
   // Kumulativer Zähler statt Reservoir: state.blunts wird jeden Tick auf 0
   // gesetzt (Auto-Verkauf) und würde flackern — Anzeige ist state.bluntsTotal.
   setzeStatText(root.querySelector('#stat-blunts'), formatNumber(state.bluntsTotal));
-  setzeStatText(root.querySelector('#stat-rate'), formatNumber(bluntsPerSecond(state)) + ' Blunts/s');
+  // M1 (Schritt 5.6): Ein-/Mehrzahl via bluntsText — «1 Blunt/s» statt
+  // «1 Blunts/s», entscheidet am Anzeigetext (formatNumber).
+  setzeStatText(root.querySelector('#stat-rate'), bluntsText(bluntsPerSecond(state)) + '/s');
+  // Klickstaerke (Schritt 5.6, N33): clickPower() aus src/logic/game.js
+  // (CLICK_POWER × 2^Anzahl Klick-Upgrades, Bereich 1–4) — formatiert wie die
+  // uebrigen Stats, Einheit «/Klick» analog «/s» und «$/Blunt».
+  setzeStatText(root.querySelector('#stat-click-power'), bluntsText(clickPower(state)) + '/Klick');
   // Verkaufspreis (Schritt 4.3): der EFFETTIVE Preis ist salePrice(state) ×
   // prestigeMultiplier(state) — beide Funktionen aus src/logic/game.js (keine
   // UI-Formel). salePrice allein waere nur der Sorten-Preis; der Prestige-
@@ -692,6 +741,22 @@ export function updateUI(root, state) {
   vorschau.textContent = prestigeMoeglich
     ? `Beim Neustart: +${formatNumber(gain)} Ruf`
     : `Verdiene insgesamt ${formatNumber(naechsteRufSchwelle(state.reputation))} $ Einnahmen für den nächsten Rufpunkt`;
+
+  // Verfall-Warnung (Schritt 5.6, N42): NUR im Bestaetigungsmodus und nur bei
+  // Reservoir > 0. prestige() setzt state.blunts auf 0, OHNE zu verkaufen —
+  // unverkaufte Blunts waere damit verschenkt. DESIGN-Entscheidung aus PLAN.md:
+  // warnen, KEIN Auto-Verkauf. X = state.blunts formatiert (keine Logik-
+  // Duplikation, nur formatNumber). RUHEZONE oder blunts 0 -> verborgen
+  // (leerer Text + .hidden); der automatische Rueckfall in den Ruhezustand
+  // (canPrestige false, oben) versteckt die Warnung mit.
+  const verfall = root.querySelector('#prestige-verfall');
+  if (prestigeBestaetigung === BESTAETIGUNG && state.blunts > 0) {
+    verfall.textContent = `${formatNumber(state.blunts)} unverkaufte Blunts verfallen.`;
+    verfall.className = 'prestige-verfall';
+  } else {
+    verfall.textContent = '';
+    verfall.className = 'prestige-verfall hidden';
+  }
 
   // Aktions-Buttons: Text/Klassen wie im Klick-Handler (geteilter Helfer),
   // disabled nur im RUHEZONE-Modus und nur wenn Prestige nicht möglich ist —

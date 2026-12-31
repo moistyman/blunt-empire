@@ -1,5 +1,5 @@
-// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3, 5.3 und 5.4)
-// mit minimalem Fake-DOM.
+// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3, 5.3,
+// 5.4 und 5.6) mit minimalem Fake-DOM.
 // Bewusst ohne Abhängigkeiten (kein jsdom): nur die DOM-APIs, die render.js
 // tatsächlich benutzt (createElement/createTextNode, appendChild/append,
 // textContent, className/id/dataset/type/disabled, addEventListener,
@@ -18,7 +18,7 @@ import {
 import { initialState } from '../src/logic/state.js';
 import { click, update } from '../src/logic/game.js';
 import { checkAchievements } from '../src/logic/achievements.js';
-import { applyOffline } from '../src/logic/save.js';
+import { applyOffline, serialize, deserialize } from '../src/logic/save.js';
 import {
   PRODUCERS,
   CLICK_UPGRADES,
@@ -1622,4 +1622,283 @@ test('Tester 5.4: pulsieren-Remove/Add — Folge-Klicks akkumulieren keine Doppe
     'Klasseliste nach 5 Klicks: genau einmal .pulsed (Remove-Schritt laeuft)',
   );
   assert.equal(clicks.length, 5, 'Handler-Vertrag: genau ein Aufruf pro Klick');
+});
+
+// --- Schritt 5.6: UI-/Format-Cleanup + Multi-Tab-Sync -----------------------------
+//
+// Zwei Themen-Blöcke hier:
+// 1) render.js-Tests (N33 Klickstaerke-Zeile, M1 Ein-/Mehrzahl, N42
+//    Verfall-Warnung) — normaler DOM-Stub-Stil wie oben.
+// 2) main.js-Glue gespiegelt (F5 savedAt-Helfer + Plausibilitaet, F3/N41
+//    Multi-Tab-Adoption). Die Helfer/der Listener-Body sind Browser-Glue in
+//    src/main.js und NICHT importierbar: der main.js-Top-Level ist
+//    Seiteneffekt-behaftet (ohne DOM laeuft der Node-Smoke-Zweig mit
+//    Console-Ausgabe; mit installiertem Fake-DOM startet der Browser-Zweig
+//    Tick-/Storage-Timer gegen den Stub). Also 1:1-Spiegelung der Pfade wie
+//    bei den Tester-Tests 5.3/5.4 — die Helper-Logik ist jeweils weniger
+//    Zeilen, das Divergenz-Risiko ist damit der gleiche akzeptierte Trade-Off
+//    wie bei den bestehenden gespiegelten main.js-Pfaden.
+
+// 1:1-Spiegel aus main.js (Schritt 5.6, F5-Buendelung): savedAt aus Roh-Save.
+function savedAtAusRohSave(rohSave) {
+  try {
+    const savedAt = JSON.parse(rohSave).savedAt;
+    return typeof savedAt === 'number' && Number.isFinite(savedAt) ? savedAt : null;
+  } catch {
+    return null;
+  }
+}
+
+// 1:1-Spiegel aus main.js (Schritt 5.6, F5-Buendelung + Plausibilitaets-Guard).
+function offlineSekundenAusSavedAt(savedAt, jetzt) {
+  if (!Number.isFinite(savedAt) || savedAt <= 0 || savedAt > jetzt) {
+    return 0;
+  }
+  return (jetzt - savedAt) / 1000;
+}
+
+// 1) N33: Stats-Zeile «Klickstaerke».
+test('Schritt 5.6/N33: #stat-click-power existiert und zeigt clickPower formatiert — «1 Blunt/Klick» bis «4 Blunts/Klick»', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  const knoten = root.querySelector('#stat-click-power');
+  assert.ok(knoten, '#stat-click-power-Anker existiert (buildUI)');
+  assert.equal(statLabel(root, 'stat-click-power'), 'Klickstärke');
+
+  // clickPower = CLICK_POWER (1) x 2^Anzahl Klick-Upgrades — Quelle src/logic
+  // (game.js), hier nur als Erwartungswert gespiegelt.
+  updateUI(root, state);
+  assert.equal(knoten.textContent, '1 Blunt/Klick', 'clickPower 1 -> Singular');
+
+  state.ownedUpgrades = ['papers']; // ein Klick-Upgrade -> 2
+  updateUI(root, state);
+  assert.equal(knoten.textContent, '2 Blunts/Klick');
+
+  state.ownedUpgrades = ['papers', 'finger']; // beide -> 4
+  updateUI(root, state);
+  assert.equal(knoten.textContent, '4 Blunts/Klick');
+});
+
+// 2) M1: Ein-/Mehrzahl an den Rate-Anzeigen.
+test('Schritt 5.6/M1: Ein-/Mehrzahl — «1 Blunt/s» vs «2 Blunts/s» (#stat-rate und Producer-Card)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  // Producer-Card-Rate (statisch aus config.PRODUCERS): kumpel 0.1/s -> Plural
+  // (Anzeigetext «0.1» ≠ «1»), maschine 1/s -> Singular.
+  assert.equal(
+    root.querySelector('.producer-card[data-id="kumpel"]').querySelector('.producer-rate').textContent,
+    '0.1 Blunts/s',
+    'Bruchzahl bleibt Plural',
+  );
+  assert.equal(
+    root.querySelector('.producer-card[data-id="maschine"]').querySelector('.producer-rate').textContent,
+    '1 Blunt/s',
+    'genau 1 -> Singular',
+  );
+
+  // #stat-rate folgt der tatsaechlichen Produktions-Rate (bluntsPerSecond).
+  state.producerCounts.maschine = 1; // 1 Blunt/s
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-rate').textContent, '1 Blunt/s');
+
+  state.producerCounts.maschine = 2; // 2 Blunts/s
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-rate').textContent, '2 Blunts/s');
+
+  // 0 -> Plural («0» ≠ «1»): die bestehende Erwartung aus den 2.1-Tests
+  // («0 Blunts/s») bleibt gueltig.
+  state.producerCounts.maschine = 0;
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-rate').textContent, '0 Blunts/s');
+});
+
+// 3) N42: Verfall-Warnung im Prestige-Bestaetigungsmodus.
+test('Schritt 5.6/N42: #prestige-verfall — sichtbar nur bei BESTAETIGUNG && Reservoir > 0, Bestaetigungsablauf unveraendert', () => {
+  const root = useFakeDom();
+  let prestigeCalls = 0;
+  buildUI(root, {
+    onClick() {},
+    onBuy() {},
+    onPrestige: () => {
+      prestigeCalls += 1;
+    },
+  });
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR; // Gewinn 1 -> Button aktiv
+  state.blunts = 1500; // Reservoir mit unverkaufte(n) Blunts
+  const verfall = root.querySelector('#prestige-verfall');
+  assert.ok(verfall, '#prestige-verfall-Anker existiert (buildUI)');
+  assert.ok(verfall.className.split(/\s+/).includes('hidden'), 'buildUI startet versteckt');
+  updateUI(root, state);
+
+  // RUHEZONE + Reservoir > 0: bleibt verborgen (Warnung nur im Bestaetigungs-
+  // modus — im Ruhezustand laeuft der Auto-Verkauf ohnehin ueber den Tick).
+  assert.ok(verfall.className.split(/\s+/).includes('hidden'), 'RUHEZONE: verborgen');
+  assert.equal(verfall.textContent, '');
+
+  // 1. Klick -> BESTAETIGUNG; updateUI -> Warnung sichtbar, X formatiert.
+  const button = root.querySelector('#prestige-button');
+  button._listeners.click[0]();
+  updateUI(root, state);
+  assert.ok(!verfall.className.split(/\s+/).includes('hidden'), 'BESTAETIGUNG + blunts>0: sichtbar');
+  assert.equal(verfall.textContent, `${formatNumber(1500)} unverkaufte Blunts verfallen.`);
+  assert.equal(verfall.textContent, '1.5K unverkaufte Blunts verfallen.', 'X via formatNumber');
+
+  // Reservoir 0 -> verborgen (auch im Bestaetigungsmodus).
+  state.blunts = 0;
+  updateUI(root, state);
+  assert.ok(verfall.className.split(/\s+/).includes('hidden'), 'blunts=0: verborgen');
+  assert.equal(verfall.textContent, '', 'Text zuruecgesetzt');
+  state.blunts = 7;
+
+  // Bestaetigungsablauf UNVERAENDERT (RUHEZONE -> BESTAETIGUNG -> RUHEZONE):
+  // 2. Klick = Bestaetigen — onPrestige genau einmal, zurueck im Ruhezustand;
+  // die Warnung verschwindet beim naechsten updateUI mit.
+  button._listeners.click[0]();
+  assert.equal(prestigeCalls, 1, 'Bestaetigen ruft onPrestige genau einmal auf');
+  assert.equal(button.textContent, `${PRESTIGE_NAME} gründen`, 'zurueck im Ruhezustand');
+  updateUI(root, state);
+  assert.ok(verfall.className.split(/\s+/).includes('hidden'), 'RUHEZONE nach Bestaetigen: verborgen');
+});
+
+// 4) F5: savedAt-Plausibilitaet (Helfer-Logik als Snippet gegen die Spiegel).
+test('Schritt 5.6/F5: savedAt-Plausibilitaet — 0/negativ/Zukunft/null/NaN -> 0 s; Vergangenheitswerte wie bisher', () => {
+  const jetzt = 1_700_000_000_000; // fixer Referenzzeitstempel fuer das Szenario
+
+  // offlineSekundenAusSavedAt (1:1-Spiegel, s. Kopf des Blocks):
+  assert.equal(offlineSekundenAusSavedAt(0, jetzt), 0, 'savedAt 0 -> 0 s (5.5-Restkante geschlossen)');
+  assert.equal(offlineSekundenAusSavedAt(-5_000, jetzt), 0, 'negatives savedAt -> 0 s');
+  assert.equal(offlineSekundenAusSavedAt(jetzt + 60_000, jetzt), 0, 'Zukunft -> 0 s (vorher negatives Fenster)');
+  assert.equal(offlineSekundenAusSavedAt(null, jetzt), 0, 'null (aus savedAtAusRohSave) -> 0 s');
+  assert.equal(offlineSekundenAusSavedAt(NaN, jetzt), 0, 'NaN -> 0 s');
+  assert.equal(offlineSekundenAusSavedAt(jetzt, jetzt), 0, 'exakt jetzt -> 0 s');
+
+  // Normaler Vergangenheitswert: Fenster wie bisher (jetzt - savedAt) in s.
+  assert.equal(offlineSekundenAusSavedAt(jetzt - 60_000, jetzt), 60);
+  assert.equal(offlineSekundenAusSavedAt(jetzt - 2_500, jetzt), 2.5, 'Bruchteile bleiben Bruchteile');
+  // Riesige Vergangenheit: das ROHE Fenster — der Cap (28800 s) kommt aus
+  // applyOffline (src/logic), nicht aus dem Helfer.
+  assert.equal(
+    offlineSekundenAusSavedAt(jetzt - 30 * 24 * 3600 * 1000, jetzt),
+    30 * 24 * 3600,
+  );
+
+  // End-to-Spiegel des Ladepfads: manipuliertes savedAt = 0 gewaehrt KEIN
+  // Cap-Fenster mehr (vor 5.6: Date.now()/1000 s -> applyOffline-Cap = 8 h
+  // Produktion aus dem Nichts).
+  const state = initialState();
+  state.producerCounts.fabrik = 1; // 500/s — wuerden im Cap-Fenster 14.4M $ einbringen
+  const vor = JSON.stringify(state);
+  applyOffline(state, offlineSekundenAusSavedAt(0, jetzt));
+  assert.equal(JSON.stringify(state), vor, 'savedAt=0 -> State exakt unveraendert');
+
+  // savedAtAusRohSave (1:1-Spiegel, s. Kopf des Blocks):
+  assert.equal(savedAtAusRohSave(JSON.stringify({ version: 1, savedAt: 123, state: {} })), 123);
+  assert.equal(savedAtAusRohSave('nicht-json'), null, 'JSON-Kaputt -> null (kein Throw)');
+  assert.equal(savedAtAusRohSave(JSON.stringify({ version: 1 })), null, 'fehlendes savedAt -> null');
+  assert.equal(savedAtAusRohSave(JSON.stringify({ savedAt: '123' })), null, 'String-savedAt -> null');
+  assert.equal(savedAtAusRohSave('{"savedAt":1e999}'), null, 'Infinity-savedAt -> null (nicht finite)');
+  assert.equal(savedAtAusRohSave(JSON.stringify({ savedAt: null })), null, 'null-savedAt -> null');
+});
+
+// 5) F3/N41: Multi-Tab-Sync — storage-Adoption in ui.smoke-Stil gespiegelt.
+test('Schritt 5.6/F3: Multi-Tab-Sync — streng neuere fremde savedAt adoptiert (KEIN applyOffline, KEIN buildUI), aeltere/gleichwertige/kaputte verworfen', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const buttonVorAdoption = root.querySelector('#prestige-button');
+
+  // --- Spiegel des main.js-Browser-Zweigs (Schritt 5.6) ---
+  // Tracking-Variablen + Lade-Block + storage-Listener-Body. Der
+  // Event-Wrapper (window.addEventListener + Key-Check gegen SAVE_KEY) ist
+  // Browser-Plumbing — aufgerufen wird adoptiereFremdenSave(newValue) direkt.
+  const zeitBasis = 1_700_000_000_000; // fixer «Jetzt» fuer das Szenario
+  let letzterEigenerAutosave = 0;
+  let stateSavedAt = 0;
+
+  // Lade-Block gespiegelt (relevant: deserialize + savedAt-Tracking; das
+  // applyOffline beim LADEN ist der in 5.3/5.4 abgedeckte Pfad — hier nicht
+  // Gegenstand des Tests).
+  const startState = initialState();
+  startState.money = 100;
+  const eigenesLoadSavedAt = zeitBasis - 60_000; // eigener Load: Save von vor 60 s
+  const eigenSave = serialize(startState, eigenesLoadSavedAt);
+  let state = deserialize(eigenSave);
+  stateSavedAt = savedAtAusRohSave(eigenSave) ?? 0; // Spiegel: savedAt ?? 0
+  assert.equal(stateSavedAt, eigenesLoadSavedAt);
+  assert.equal(state.money, 100);
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-money').textContent, '100 $');
+
+  // storage-Listener-Body gespiegelt (main.js, Schritt 5.6/F3): true =
+  // adoptiert, false = verworfen.
+  function adoptiereFremdenSave(newValue) {
+    if (newValue === null) return false; // Loeschung: kein neuerer Spielstand
+    const fremdSavedAt = savedAtAusRohSave(newValue);
+    if (fremdSavedAt === null) return false; // kein verwertbarer Zeitstempel
+    // Adoption nur bei STRENG neuer fremder savedAt gegen BEIDE Referenzen.
+    if (fremdSavedAt <= letzterEigenerAutosave || fremdSavedAt <= stateSavedAt) return false;
+    state = deserialize(newValue);
+    stateSavedAt = fremdSavedAt; // Referenz nachziehen
+    updateUI(root, state); // nur Anzeige — KEIN applyOffline, kein buildUI
+    return true;
+  }
+
+  function fremderSave(money, savedAt, kumpel = 0) {
+    const s = initialState();
+    s.money = money;
+    s.producerCounts.kumpel = kumpel;
+    return serialize(s, savedAt);
+  }
+
+  // a) Streng neuere fremde savedAt -> Adoption.
+  // Der fremde Save ist 30 s ALT und hat 1 Kumpel (0.1/s): Wuerde der
+  // Listener applyOffline aufrufen, waeren +3 $ und bluntsTotal 3
+  // zustande gekommen. Der andere Tab laeuft LIVE — seine Zeit ist dort
+  // schon verrechnet, eine Nachzahlung hier wuerde sie doppeln.
+  assert.equal(adoptiereFremdenSave(fremderSave(500, zeitBasis - 30_000, 1)), true, 'neuere fremde savedAt -> adoptiert');
+  assert.equal(state.money, 500, 'State uebernommen');
+  assert.equal(stateSavedAt, zeitBasis - 30_000, 'Referenz nachgezogen');
+  assert.equal(root.querySelector('#stat-money').textContent, '500 $', 'updateUI hat gerendert');
+  assert.equal(state.money, 500, 'KEIN applyOffline bei der Adoption (sonst 503)');
+  assert.equal(state.bluntsTotal, 0, 'KEINE Offline-Produktion bei der Adoption');
+
+  // Kein buildUI-Neubau: derselbe Button-Knoten lebt weiter (nur updateUI).
+  assert.equal(root.querySelector('#prestige-button'), buttonVorAdoption, 'kein buildUI-Neubau — nur updateUI');
+
+  // b) Gleichwertige savedAt -> verwerfen (nur STRENG neuer zaehlt).
+  assert.equal(adoptiereFremdenSave(fremderSave(999, zeitBasis - 30_000)), false, 'gleiche savedAt -> verworfen');
+  assert.equal(state.money, 500, 'State unveraendert bei gleichwertiger savedAt');
+
+  // c) Aeltere savedAt -> verwerfen.
+  assert.equal(adoptiereFremdenSave(fremderSave(777, zeitBasis - 120_000)), false, 'aeltere savedAt -> verworfen');
+  assert.equal(state.money, 500, 'State unveraendert bei aelterer savedAt');
+
+  // d) Eigener Autosave dazwischen (Spiegel von speichere(): letzterEigener-
+  // AutSave zaehlt nur bei ERFOLGREICHEM Write): ein fremder Save, der
+  // juenger ist als der eigene Write, darf den eigenen Stand nicht
+  // zurueckbauen — obwohl er juenger ist als stateSavedAt.
+  letzterEigenerAutosave = zeitBasis - 10_000;
+  assert.equal(
+    adoptiereFremdenSave(fremderSave(888, zeitBasis - 20_000)),
+    false,
+    'aelter als der eigene Autosave -> verworfen',
+  );
+  assert.equal(state.money, 500, 'eigener (neuerer) Stand bleibt stehen');
+
+  // e) Kaputte/geloeschte newValue -> verwerfen, kein Crash.
+  assert.equal(adoptiereFremdenSave('nicht-json'), false, 'JSON-Kaputt -> verworfen');
+  assert.equal(adoptiereFremdenSave(null), false, 'Loeschung -> verworfen');
+  assert.equal(state.money, 500, 'State unveraendert');
+
+  // f) Nach dem eigenen Autosave: wieder eine streng neuere fremde savedAt
+  // (juenger als BEIDE Referenzen) -> Adoption wirkt erneut (Ping-Pong
+  // bleibt taktschlagfaehig: jeder streng neuere Stand gewinnt genau einmal).
+  assert.equal(adoptiereFremdenSave(fremderSave(640, zeitBasis - 5_000)), true, 'streng neu -> adoptiert');
+  assert.equal(state.money, 640);
+  assert.equal(root.querySelector('#stat-money').textContent, '640 $');
+  assert.equal(stateSavedAt, zeitBasis - 5_000, 'Referenz wieder nachgezogen');
 });

@@ -42,11 +42,17 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Alles in einer schmalen, zentrierten Spalte */
+/* Alles in einer schmalen, zentrierten Spalte.
+   padding-bottom (Schritt 5.6, N44): deckt den Toast-Footprint ab, damit ein
+   Toast den Seitenboden nicht ueberdecken kann — .toast-container sitzt fixed
+   16px vom viewport-Boden, ein Toast ist ~44px hoch (Padding 10+10, Rahmen
+   3+3, Textzeile ~18 bei 0.95rem): 16 + 44 = 60px Footprint, auf 64px
+   aufgerundet (kleine Reserve). Betrifft nur dieses Layout-Padding — die
+   Animations-Regeln unten bleiben unveraendert. */
 #app {
   max-width: 480px;
   margin: 0 auto;
-  padding: 16px 16px 32px;
+  padding: 16px 16px 64px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -313,6 +319,16 @@ body {
 .prestige-preview {
   font-size: 0.9rem;
   color: var(--text-muted);
+}
+
+/* Verfall-Warnung im Bestaetigungsmodus (Schritt 5.6, N42): Warn-Akzent wie
+   .prestige-button.warn (--warn) — die Zeile zaehlt zu den Bestaetigungs-
+   Hinweisen. Sichtbarkeit via .hidden-Klasse (render.js togglet), die Regel
+   selbst ist statisch (keine Animation). */
+.prestige-verfall {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--warn);
 }
 
 /* Aktions-Zeile: Bestaetigen + (optional sichtbares) Abbrechen, untereinander
