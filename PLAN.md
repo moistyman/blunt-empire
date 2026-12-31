@@ -113,3 +113,57 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
 
 ### Nach Meilenstein 2 (kein Schritt)
 - Reviewer prüft Meilenstein 2 gegen SPIEL.md → dann Stopp für Benutzertest.
+- ERLEDIGT: Review «bestanden mit Anmerkungen», F1 (Tick-Cap) in 2.5 behoben, Benutzertest ok.
+
+## Meilenstein 3: Upgrades und Sorten
+
+Klick-Upgrades (je ×2), Produzenten-Boni bei 10/25/50 Stück (je ×2), und Sorten mit
+Fantasienamen, die den Verkaufspreis erhöhen.
+
+### Design-Entscheidungen (Lead — SPIEL.md nennt keine Preise; alle Werte in config.js)
+- Klick-Upgrades sind Einmal-Käufe: «Bessere Papers» 50 $, «Flinke Finger» 500 $ —
+  je ×2 Klickstärke (1 → 2 → 4 Blunts pro Klick).
+- Produzenten-Boni sind AUTOMATISCH bei 10/25/50 Stück erreicht (kein Kauf):
+  Rate des Produzenten ×2 je erreichter Stufe (max. ×8). UI zeigt den Fortschritt.
+- Sorten sind Einmal-Käufe, je ×2 Verkaufspreis: «Blauer Samt» 500 $, «Sonnenschein» 5K $,
+  «Mondwasser» 50K $, «Drachenhauch» 500K $ (1 $ → max. 16 $ pro Blunt).
+
+### Schritte
+
+- [ ] **3.1 Upgrade-Logik (ohne DOM)**
+  - Dateien: `src/logic/config.js`, `src/logic/state.js`, `src/logic/game.js`, `src/logic/save.js`
+  - Ziel: Config-Definitionen (`CLICK_UPGRADES`, `PRODUCER_MILESTONES = [10, 25, 50]`,
+    `SORTEN` mit Fantasienamen/Preisen); State bekommt gekaufte Upgrades;
+    `clickPower(state)`, `salePrice(state)`, `bluntsPerSecond()` mit Stufen-Multiplikator;
+    `buyUpgrade(state, id)` mit Geld-Check. serialize/deserialize erhalten die neuen Felder.
+  - Test: `node --test` bleibt grün (bestehende Tests angepasst, wo Shape betroffen).
+
+- [ ] **3.2 Unit-Tests für Upgrade-Logik**
+  - Dateien: `tests/upgrades.test.js`, ggf. `tests/save.test.js` ergänzen
+  - Ziel: Klick ×2 stapelt; Stufen-Grenzen exakt (9/10, 24/25, 49/50 →Multiplier
+    1/2/4/8); Verkaufspreis ×2^Sorten; buyUpgrade Erfolg/Misserfolg/doppelt/unbekannte id;
+    Save-Round-Trip behält Upgrades; deserialize-Fallbacks für neue Felder.
+  - Test: `node --test` grün.
+
+- [ ] **3.3 UI: Upgrade-Bereiche + Stufen-Badges**
+  - Dateien: `src/ui/render.js`, `src/styles.css`, `tests/ui.smoke.test.js`
+  - Ziel: Upgrade-Fläche mit Klick-Upgrades und Sorten (Name, Preis, Kaufbutton,
+    «besitzt»-Zustand); Produzenten-Karten zeigen Stufen-Fortschritt
+    («Nächste ×2 bei 10 Stück: 7/10») bzw. erreichte Badges; disabled wenn nicht bezahlbar.
+  - Test: DOM-Stub-Tests (ui.smoke) ergänzt.
+
+- [ ] **3.4 Anbindung (main.js)**
+  - Dateien: `src/main.js`
+  - Ziel: onBuyUpgrade-Handler → `buyUpgrade` + `updateUI`; Node-Smoke um Upgrade-Demo
+    erweitert; Node-Zweig bleibt storage-/DOM-frei.
+  - Test: `node --test` grün; `node src/main.js` Exit 0.
+
+- [ ] **3.5 Tests grün + Meilenstein-Check**
+  - Dateien: `tests/*.test.js`
+  - Ziel: `node --test` vollständig grün, Meilenstein 3 komplett (Upgrades kaufbar,
+    Stufen-Boni wirken, Sorten erhöhen Verkaufspreis, Saves enthalten Upgrades),
+    PLAN.md abgehakt.
+  - Test: `node --test` + Browser-Test.
+
+### Nach Meilenstein 3 (kein Schritt)
+- Reviewer prüft Meilenstein 3 gegen SPIEL.md → dann Stopp für Benutzertest.
