@@ -130,7 +130,7 @@ Fantasienamen, die den Verkaufspreis erhöhen.
 
 ### Schritte
 
-- [ ] **3.1 Upgrade-Logik (ohne DOM)**
+- [x] **3.1 Upgrade-Logik (ohne DOM)**
   - Dateien: `src/logic/config.js`, `src/logic/state.js`, `src/logic/game.js`, `src/logic/save.js`
   - Ziel: Config-Definitionen (`CLICK_UPGRADES`, `PRODUCER_MILESTONES = [10, 25, 50]`,
     `SORTEN` mit Fantasienamen/Preisen); State bekommt gekaufte Upgrades;
@@ -138,14 +138,14 @@ Fantasienamen, die den Verkaufspreis erhöhen.
     `buyUpgrade(state, id)` mit Geld-Check. serialize/deserialize erhalten die neuen Felder.
   - Test: `node --test` bleibt grün (bestehende Tests angepasst, wo Shape betroffen).
 
-- [ ] **3.2 Unit-Tests für Upgrade-Logik**
+- [x] **3.2 Unit-Tests für Upgrade-Logik**
   - Dateien: `tests/upgrades.test.js`, ggf. `tests/save.test.js` ergänzen
   - Ziel: Klick ×2 stapelt; Stufen-Grenzen exakt (9/10, 24/25, 49/50 →Multiplier
     1/2/4/8); Verkaufspreis ×2^Sorten; buyUpgrade Erfolg/Misserfolg/doppelt/unbekannte id;
     Save-Round-Trip behält Upgrades; deserialize-Fallbacks für neue Felder.
   - Test: `node --test` grün.
 
-- [ ] **3.3 UI: Upgrade-Bereiche + Stufen-Badges**
+- [x] **3.3 UI: Upgrade-Bereiche + Stufen-Badges**
   - Dateien: `src/ui/render.js`, `src/styles.css`, `tests/ui.smoke.test.js`
   - Ziel: Upgrade-Fläche mit Klick-Upgrades und Sorten (Name, Preis, Kaufbutton,
     «besitzt»-Zustand); Produzenten-Karten zeigen Stufen-Fortschritt
