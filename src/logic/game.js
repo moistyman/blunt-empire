@@ -34,8 +34,10 @@ import {
   PRICE_FACTOR,
   PRODUCERS,
   CLICK_UPGRADES,
+  ALL_UPGRADES,
   PRODUCER_MILESTONES,
   SORTEN,
+  PURCHASE_EPSILON,
   PRESTIGE_DIVISOR,
   PRESTIGE_BONUS,
 } from './config.js';
@@ -48,9 +50,11 @@ function findProducer(id) {
   return producer;
 }
 
-/** Sucht ein Einmal-Upgrade (Klick-Upgrade ODER Sorte) in beiden Listen. */
+/** Sucht ein Einmal-Upgrade (Klick-Upgrade ODER Sorte) in der kanonischen Liste. */
 function findUpgrade(id) {
-  const upgrade = [...CLICK_UPGRADES, ...SORTEN].find((u) => u.id === id);
+  // N35 (Schritt 5.5): config.ALL_UPGRADES ist die kanonische Union-Liste —
+  // dieselbe Quelle nutzt auch save.js (BEKANNTE_UPGRADE_IDS).
+  const upgrade = ALL_UPGRADES.find((u) => u.id === id);
   if (!upgrade) {
     throw new Error(`Unbekanntes Upgrade: ${id}`);
   }
@@ -90,19 +94,33 @@ export function salePrice(state) {
 }
 
 /**
+ * Anzahl erreichter Stufen für einen Produzenten-Bestand (Schritt 5.5, N32):
+ * eine Schwelle aus config.PRODUCER_MILESTONES (10/25/50) ist erreicht,
+ * sobald der Bestand sie erreicht/überschreitet — ohne Kauf, ohne Speicherung
+ * im State (aus producerCounts abgeleitet). SINGLE SOURCE OF TRUTH der
+ * Stufen-Logik: milestoneMultiplier() leitet daraus ab, die UI (render.js)
+ * übernimmt die Nutzung in Schritt 5.6 (N32-Umnahme — hier bewusst noch
+ * nicht umgestellt).
+ * @param {number} count Bestand des Produzenten
+ * @returns {number} Anzahl erreichter Stufen (0 bis PRODUCER_MILESTONES.length)
+ */
+export function erreichteStufen(count) {
+  return PRODUCER_MILESTONES.filter((schwelle) => count >= schwelle).length;
+}
+
+/**
  * Stufen-Multiplikator eines Produzenten: 2^(Anzahl erreichter Stufen).
- * Automatische Stufen (Schritt 3.1): eine Schwelle aus config.PRODUCER_MILESTONES
- * (10/25/50) ist erreicht, sobald der Bestand sie erreicht/überschreitet —
- * ohne Kauf, ohne Speicherung im State (aus producerCounts abgeleitet).
- * Je erreichte Stufe ×2 (max. 3 Stufen → ×8).
- * Exportiert seit Review-Nacharbeit zu 3.3: die UI (render.js) leitet daraus
- * ihren Badge ab und nutzt denselben Export statt einer duplizierten Formel.
+ * Automatische Stufen (Schritt 3.1): Schwellen aus config.PRODUCER_MILESTONES,
+ * erreicht bei Bestand >= Schwelle. Je erreichte Stufe ×2 (max. 3 Stufen → ×8).
+ * Die Schwellen-Logik sitzt seit Schritt 5.5 (N32) in erreichteStufen() —
+ * diese Funktion leitet NUR den Multiplikator daraus ab (keine doppelte
+ * Filter-Logik). Exportiert seit Review-Nacharbeit zu 3.3: die UI (render.js)
+ * leitet daraus ihren Badge ab.
  * @param {number} count Bestand des Produzenten
  * @returns {number} Multiplikator (1, 2, 4 oder 8)
  */
 export function milestoneMultiplier(count) {
-  const erreicht = PRODUCER_MILESTONES.filter((schwelle) => count >= schwelle).length;
-  return Math.pow(2, erreicht);
+  return Math.pow(2, erreichteStufen(count));
 }
 
 /**
@@ -154,29 +172,39 @@ export function click(state) {
  * Kauft einen Produzenten, wenn genug Geld vorhanden ist.
  * Design-Entscheidung: gibt ein Boolean zurück — true bei Erfolg (Geld runter,
  * producerCounts[id]++), false bei Misserfolg (state bleibt exakt unverändert).
+ * Kauf-Check mit Float-Safe-Guard (Schritt 5.5): erlaubt, wenn
+ * money + PURCHASE_EPSILON >= Preis — Float-Restaende blockieren einen
+ * eigentlich bezahlbaren Kauf nicht. Kein Rounding-Fix (M1-Kosmetik bleibt
+ * Backlog); money wird per Math.max(0, …) nie negativ.
  * @param {object} state Spielzustand (bei Erfolg mutiert)
  * @param {string} id Produzenten-id
  * @returns {boolean} kauf erfolgreich?
  */
 export function buy(state, id) {
   const price = producerPrice(state, id);
-  if (state.money < price) {
+  // Float-Safe-Guard (PURCHASE_EPSILON, config.js): money darf um wenige
+  // Float-Restaende UNTER dem Preis liegen und kaufen trotzdem.
+  if (state.money + PURCHASE_EPSILON < price) {
     return false;
   }
-  state.money -= price;
+  // Math.max(0, …): der Guard kann money um ~PURCHASE_EPSILON unter den Preis
+  // drücken — das Guthaben darf dabei NIE negativ werden.
+  state.money = Math.max(0, state.money - price);
   state.producerCounts[id] += 1;
   return true;
 }
 
 /**
  * Kauft ein Einmal-Upgrade (Klick-Upgrade aus config.CLICK_UPGRADES ODER Sorte
- * aus config.SORTEN), wenn es noch nicht besessen ist und genug Geld vorhanden
- * ist.
+ * aus config.SORTEN — gesucht in der kanonischen Liste config.ALL_UPGRADES),
+ * wenn es noch nicht besessen ist und genug Geld vorhanden ist.
  * Design-Entscheidung (konsistent zu buy()): unbekannte id → Error (wie
  * producerPrice/buy); sonst Boolean — true bei Erfolg (money runter, id in
- * state.ownedUpgrades), false bei Misserfolg (schon besessen ODER
- * money < price; state bleibt exakt unverändert). Upgrades sind Einmal-Käufe:
- * ein zweiter Kauf derselben id ist immer false.
+ * state.ownedUpgrades), false bei Misserfolg (schon besessen ODER zu wenig
+ * Geld; state bleibt exakt unverändert). Kauf-Check mit demselben
+ * Float-Safe-Guard wie buy() (PURCHASE_EPSILON, Schritt 5.5), money nie
+ * negativ (Math.max(0, …)). Upgrades sind Einmal-Käufe: ein zweiter Kauf
+ * derselben id ist immer false.
  * @param {object} state Spielzustand (bei Erfolg mutiert)
  * @param {string} id Upgrade-id aus config.CLICK_UPGRADES oder config.SORTEN
  * @returns {boolean} kauf erfolgreich?
@@ -186,10 +214,11 @@ export function buyUpgrade(state, id) {
   if (state.ownedUpgrades.includes(id)) {
     return false; // schon besessen — Einmal-Kauf
   }
-  if (state.money < upgrade.price) {
+  // Float-Safe-Guard + Nie-negativ-Guthaben: siehe buy().
+  if (state.money + PURCHASE_EPSILON < upgrade.price) {
     return false;
   }
-  state.money -= upgrade.price;
+  state.money = Math.max(0, state.money - upgrade.price);
   state.ownedUpgrades.push(id);
   return true;
 }

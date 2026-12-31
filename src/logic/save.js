@@ -7,7 +7,11 @@
 //   version:  Aufbau-Version des Saves (SAVE_VERSION) — bei Abweichung wird der
 //             Save verworfen, damit alte/kaputte Saves das Spiel nicht korrumpieren.
 //   savedAt:  Unix-Timestamp (ms) des Speicherns — Grundlage für die Berechnung
-//             der Offline-Zeit im Browser-Zweig (Schritt 2.3).
+//             der Offline-Zeit im Browser-Zweig (Schritt 2.3). Hinweis Schritt
+//             5.5 (F2): ein korruptes savedAt (fehlend/String/NaN/Infinity) ist
+//             KEIN Fallback-Kriterium mehr — deserialize rettet den REST des
+//             States; die Offline-Sekunden steuert der Guard in main.js
+//             (ungültig/fehlend → 0 s, keine Offline-Nachzahlung).
 //   state:    der Spielzustand nach Vertrag aus state.js
 //             { money, blunts, bluntsTotal, ownedUpgrades, producerCounts,
 //               lifetimeMoney, reputation, unlockedAchievements } —
@@ -22,8 +26,7 @@
 
 import {
   PRODUCERS,
-  CLICK_UPGRADES,
-  SORTEN,
+  ALL_UPGRADES,
   ACHIEVEMENTS,
   OFFLINE_CAP_SECONDS,
 } from './config.js';
@@ -43,14 +46,20 @@ import { update } from './game.js';
  * verworfen). Eine echte Migrations-Strategie (Altsave → neue Version
  * übersetzen) ist weiterhin nicht nötig und bliebe ein späterer
  * Backlog-Punkt.
+ *
+ * Schritt 5.5 (Robustheit: N31 ownedUpgrades per-id retten, N43 Zahl-Cap,
+ * F2 korruptes savedAt, Epsilon-Kauf-Checks) ändert das Speicherformat NICHT
+ * — deserialisiert wird nur sauberer/strenger gefiltert → SAVE_VERSION bleibt
+ * 1, Altsaves laden unverändert.
  */
 export const SAVE_VERSION = 1;
 
-/** Alle bekannten Einmal-Upgrade-ids (Klick-Upgrades UND Sorten) für die Validierung. */
-const BEKANNTE_UPGRADE_IDS = new Set([
-  ...CLICK_UPGRADES.map((u) => u.id),
-  ...SORTEN.map((s) => s.id),
-]);
+/**
+ * Alle bekannten Einmal-Upgrade-ids (Klick-Upgrades UND Sorten) für die
+ * Validierung. Quelle seit Schritt 5.5 (N35): config.ALL_UPGRADES — dieselbe
+ * kanonische Liste, die auch game.js (findUpgrade) benutzt.
+ */
+const BEKANNTE_UPGRADE_IDS = new Set(ALL_UPGRADES.map((u) => u.id));
 
 /** Alle bekannten Erfolgs-ids aus config.ACHIEVEMENTS für die Validierung (Schritt 5.1). */
 const BEKANNTE_ERFOLG_IDS = new Set(ACHIEVEMENTS.map((a) => a.id));
@@ -102,12 +111,23 @@ export function serialize(state, now = Date.now()) {
 }
 
 /**
- * Prüft, ob ein Wert eine gültige, nicht-negative endliche Zahl ist.
- * (typeof-Check schließt strings/booleans/null aus, Number.isFinite schließt
- * NaN/Infinity aus, >= 0 schließt negative Werte aus.)
+ * Clampet einen geparsten Zahlenwert auf den gültigen Bereich
+ * [0, Number.MAX_SAFE_INTEGER] (Schritt 5.5, N43) — zentral für ALLE
+ * Zahl-Felder des Saves (money, blunts, bluntsTotal, lifetimeMoney,
+ * reputation und die producerCounts-Werte):
+ *   - nicht-finite Werte (NaN, ±Infinity) und Nicht-Zahlen (String, null,
+ *     Boolean, Object — typeof-Check) → 0 (identisch zum initialState-Default
+ *     dieser Felder, alle sind 0);
+ *   - negative Werte → 0 (kein negatives Guthaben);
+ *   - Werte über dem Cap → Number.MAX_SAFE_INTEGER (manipulierter
+ *     1e308-Wert bringt keine Präzisions-Unsinne ins Spiel).
+ * Keine Rundung: gültige Bruchwerte (z. B. 0.5) bleiben exakt erhalten.
  */
-function isValidAmount(value) {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+function sichereZahl(wert) {
+  if (typeof wert !== 'number' || !Number.isFinite(wert) || wert < 0) {
+    return 0;
+  }
+  return Math.min(wert, Number.MAX_SAFE_INTEGER);
 }
 
 /**
@@ -115,9 +135,8 @@ function isValidAmount(value) {
  * werden durchgelassen, unbekannte ids (manipulierter/alter Save) werden
  * einzeln verworfen, Duplikate gededupet (erstes Vorkommen gewinnt,
  * Reihenfolge bleibt erhalten). Kein Array (inkl. fehlendes Feld im Altsave
- * → undefined) → []. Bewusst NICHT die all-or-nothing-Mechanik von
- * ownedUpgrades (Backlog N31): neue Felder sollen ab Tag 1 sauber per-id
- * retten statt bei einem verdächtigen Eintrag alles zu verwerfen.
+ * → undefined) → []. Das gleiche per-id-Muster nutzt seit Schritt 5.5 (N31)
+ * auch filterUpgradeIds für ownedUpgrades — all-or-nothing gibt es nicht mehr.
  *
  * @param {unknown} wert der geparste Wert aus dem Save
  * @returns {string[]} gefilterte, deduppte Erfolgs-ids
@@ -138,33 +157,75 @@ function filterErfolgIds(wert) {
 }
 
 /**
+ * Validiert Upgrade-ids PER-ID mit Dedup (Schritt 5.5, N31) — nach dem Muster
+ * von filterErfolgIds: nur ids aus config.ALL_UPGRADES (Klick-Upgrades UND
+ * Sorten) werden durchgelassen, unbekannte Strings und Nicht-String-Einträge
+ * (Zahl, null, Object — der Set-Check schlägt für sie alle fehl) werden
+ * einzeln verworfen, Duplikate gededupet (erstes Vorkommen gewinnt,
+ * Reihenfolge bleibt erhalten). Kein Array (inkl. fehlendes Feld im Altsave
+ * → undefined) → []. Ersetzt die alte all-or-nothing-Mechanik: ein einziger
+ * verdächtiger Eintrag verwirft das Array NICHT mehr komplett.
+ *
+ * @param {unknown} wert der geparste Wert aus dem Save
+ * @returns {string[]} gefilterte, deduppte Upgrade-ids
+ */
+function filterUpgradeIds(wert) {
+  if (!Array.isArray(wert)) {
+    return [];
+  }
+  const gesehen = new Set();
+  const gefiltert = [];
+  for (const id of wert) {
+    if (BEKANNTE_UPGRADE_IDS.has(id) && !gesehen.has(id)) {
+      gesehen.add(id);
+      gefiltert.push(id);
+    }
+  }
+  return gefiltert;
+}
+
+/**
  * Deserialisiert einen Save-String zurück in einen Spielzustand.
  *
- * Fallback-Strategie: Bei struktureller Korruption (ungültiges JSON, kein
- * Object, Versions-Abweichung, savedAt keine Zahl) wird bedingungslos
- * initialState() geliefert — nie ein Throw. Begründung: Laden darf das Spiel nie crashen, ein
+ * Fallback-Strategie (strukturelle Korruption): Bei ungültigem JSON, keinem
+ * Object oder Versions-Abweichung wird bedingungslos initialState() geliefert
+ * — nie ein Throw. Begründung: Laden darf das Spiel nie crashen, ein
  * unbrauchbarer Save ist besser als eine Exception beim Start.
+ *
+ * F2 (Schritt 5.5): savedAt ist KEIN strukturelles Kriterium mehr — ein
+ * korruptes savedAt (fehlend/String/NaN/Infinity) verwirft den Save nicht
+ * mehr komplett, sondern rettet den REST des States. Die Offline-Sekunden
+ * stammen aus main.js, das savedAt mit einem typeof-number+finite-Guard liest:
+ * ungültig/fehlend → 0 s (KEINE Offline-Nachzahlung — sonst wäre z. B. eine
+ * Manipulation auf «jetzt minus 8 h» ein Bonus). Rest-Edge (dokumentiert):
+ * numerisch gültige, unsinnige savedAt (0/negativ/Zukunft) bestehen diesen
+ * Guard und ergeben ein Offline-Fenster bis zum Cap — schließen lässt sich
+ * das nur mit einer main.js-Anpassung (in 5.5 bewusst nicht angefasst;
+ * Kandidat für die Glue-Bündelung F5 in Schritt 5.6).
  *
  * Ist die Struktur dagegen korrekt, werden die state-Felder EINZELN validiert
  * und gemerged (besser als alles wegzuwerfen — ein teilweise beschädigter Save
  * soll so viel wie möglich retten):
- *   - money, blunts, bluntsTotal, lifetimeMoney, reputation (Schritt 4.1):
- *     nur finite Zahlen >= 0 übernehmen, sonst Default aus initialState();
+ *   - money, blunts, bluntsTotal, lifetimeMoney, reputation: zentrale Clampung
+ *     via sichereZahl auf [0, Number.MAX_SAFE_INTEGER] (Schritt 5.5, N43) —
+ *     ungültig/negativ → 0 (= initialState-Default), über Cap → Cap;
  *   - producerCounts: nur bekannte ids (aus config.PRODUCERS) werden
  *     übernommen — unbekannte ids (manipulierter/alter Save) werden verworfen;
- *     pro bekannter id nur finite Zahl >= 0, sonst 0;
- *   - ownedUpgrades (Schritt 3.1): nur übernehmen, wenn es ein Array ist, das
- *     AUSSCHLIESSLICH bekannte Upgrade-ids (config.CLICK_UPGRADES + config.SORTEN)
- *     enthält — sonst [] (initialState-Default). Abwärtskompatibel: ein alter
- *     Save ohne das Feld → undefined → kein Array → [];
+ *     pro bekannter id sichereZahl (gleicher Clamp, sonst 0);
+ *   - ownedUpgrades (Schritt 3.1, per-id seit Schritt 5.5/N31): PER-ID-
+ *     Validierung (filterUpgradeIds) nach dem Muster von filterErfolgIds —
+ *     nur bekannte Upgrade-ids (config.ALL_UPGRADES) werden durchgelassen,
+ *     unbekannte/Nicht-String-Einträge werden einzeln verworfen, Duplikate
+ *     gededupet. Kein Total-Verwurf mehr (all-or-nothing war N31).
+ *     Abwärtskompatibel: ein alter Save ohne das Feld → undefined → [];
  *   - unlockedAchievements (Schritt 5.1): PER-ID-Validierung (filterErfolgIds):
  *     nur bekannte Erfolgs-ids (config.ACHIEVEMENTS) werden durchgelassen,
- *     unbekannte werden einzeln verworfen, Duplikate gededupet — kein
- *     Total-Verwurf wie bei ownedUpgrades. Abwärtskompatibel: alter Save ohne
- *     das Feld → undefined → kein Array → [];
- *   - fehlende Felder -> initialState-Defaults. Abwärtskompatibilität für die
- *     Prestige-Felder (Schritt 4.1): ein alter Save ohne reputation/
- *     lifetimeMoney → undefined → isValidAmount false → Default 0.
+ *     unbekannte werden einzeln verworfen, Duplikate gededupet.
+ *     Abwärtskompatibel: alter Save ohne das Feld → undefined → [];
+ *   - fehlende Felder -> initialState-Defaults (Zahl-Felder: 0 via sichereZahl,
+ *     da alle Default 0 sind). Abwärtskompatibilität für die Prestige-Felder
+ *     (Schritt 4.1): ein alter Save ohne reputation/lifetimeMoney →
+ *     undefined → sichereZahl → 0.
  *
  * @param {string} json Save-String wie von serialize()
  * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number>, lifetimeMoney: number, reputation: number, unlockedAchievements: string[] }}
@@ -181,9 +242,11 @@ export function deserialize(json) {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return fallback; // kein Object
   }
-  // Version streng prüfen: abweichende Formate könnten nicht interpretiert werden.
-  // Number.isFinite statt typeof für savedAt: auch NaN/Infinity (falsch) abweisen.
-  if (data.version !== SAVE_VERSION || !Number.isFinite(data.savedAt)) {
+  // Version streng prüfen: abweichende Formate könnten nicht interpretiert
+  // werden. F2 (Schritt 5.5): savedAt ist bewusst NICHT mehr Teil dieser
+  // Bedingung — korruptes savedAt rettet den State (siehe F2-Doku oben;
+  // Offline-Sekunden steuert der Guard in main.js, ungültig → 0 s).
+  if (data.version !== SAVE_VERSION) {
     return fallback;
   }
 
@@ -195,27 +258,27 @@ export function deserialize(json) {
       : {};
 
   const state = {
-    money: isValidAmount(saved.money) ? saved.money : fallback.money,
-    blunts: isValidAmount(saved.blunts) ? saved.blunts : fallback.blunts,
-    bluntsTotal: isValidAmount(saved.bluntsTotal) ? saved.bluntsTotal : fallback.bluntsTotal,
-    ownedUpgrades:
-      Array.isArray(saved.ownedUpgrades) && saved.ownedUpgrades.every((id) => BEKANNTE_UPGRADE_IDS.has(id))
-        ? [...saved.ownedUpgrades] // Kopie: geteilte Referenzen zum geparsten Objekt vermeiden
-        : [],
+    // Zahl-Felder: zentraler Clamp auf [0, Number.MAX_SAFE_INTEGER]
+    // (sichereZahl, Schritt 5.5/N43) — ungültig/negativ → 0, über Cap → Cap.
+    money: sichereZahl(saved.money),
+    blunts: sichereZahl(saved.blunts),
+    bluntsTotal: sichereZahl(saved.bluntsTotal),
+    // N31 (Schritt 5.5): PER-ID-Rettung + Dedup (filterUpgradeIds) statt
+    // all-or-nothing — ein verdächtiger Eintrag verwirft das Array nicht mehr.
+    // Alter Save ohne das Feld (M2) → undefined → kein Array → [].
+    ownedUpgrades: filterUpgradeIds(saved.ownedUpgrades),
     producerCounts: {},
-    // Prestige-Felder (Schritt 4.1): additives Felder, gleiches Validierungs-
-    // muster wie money/bluntsTotal — finite Zahl >= 0, sonst Default 0.
-    // Alter Save ohne die Felder (M2/M3) → undefined → Default 0.
-    lifetimeMoney: isValidAmount(saved.lifetimeMoney) ? saved.lifetimeMoney : fallback.lifetimeMoney,
-    reputation: isValidAmount(saved.reputation) ? saved.reputation : fallback.reputation,
+    // Prestige-Felder (Schritt 4.1): additive Felder, gleicher Clamp wie
+    // money/bluntsTotal. Alter Save ohne die Felder (M2/M3) → undefined → 0.
+    lifetimeMoney: sichereZahl(saved.lifetimeMoney),
+    reputation: sichereZahl(saved.reputation),
     // Erfolgs-Feld (Schritt 5.1): additives Feld, PER-ID-Validierung mit
     // Dedup (filterErfolgIds). Alter Save ohne das Feld (M2/M3/M4) →
     // undefined → kein Array → [] (initialState-Default).
     unlockedAchievements: filterErfolgIds(saved.unlockedAchievements),
   };
   for (const producer of PRODUCERS) {
-    const count = saved.producerCounts?.[producer.id];
-    state.producerCounts[producer.id] = isValidAmount(count) ? count : 0;
+    state.producerCounts[producer.id] = sichereZahl(saved.producerCounts?.[producer.id]);
   }
   return state;
 }

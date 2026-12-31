@@ -1,7 +1,12 @@
 // Unit-Tests für die Save-/Load-Logik von Blunt Empire (Meilenstein 2, Schritt 2.2).
 // Lauf: npm test (node --test). Reine Logik-Tests, kein DOM, kein Storage.
 // Floating-Point-Vergleiche laufen über assertApprox (Toleranz 1e-6 für große
-// Werte) — niemals === auf berechneten Gleitkommazahlen.
+// Werte) — niemals === auf berechneten Gleitkommazahlen. Hinweis (N34, Schritt
+// 5.5): snapshot/FIXED_NOW/PRODUCER_IDS kommen aus tests/helpers.js; die
+// assertApprox-Toleranz bleibt hier LOKAL (1e-6 statt Helper-Default 1e-9 —
+// Begründung in helpers.js). Die savedAt-Fallback-Fälle (F2) liegen seit
+// Schritt 5.5 in tests/robustheit.test.js: korruptes savedAt ist kein
+// struktureller Fallback mehr, sondern rettet den State.
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,11 +21,11 @@ import {
 import {
   OFFLINE_CAP_SECONDS,
   SELL_PRICE_BASE,
-  PRODUCERS,
   ACHIEVEMENTS,
 } from '../src/logic/config.js';
+import { snapshot, FIXED_NOW, PRODUCER_IDS } from './helpers.js';
 
-const EPSILON = 1e-6; // Toleranz für große Gleitkommawerte
+const EPSILON = 1e-6; // Toleranz für große Gleitkommawerte (lokal — s. Kopf-Kommentar)
 
 /** Floating-Point-Vergleich mit Toleranz. */
 function assertApprox(actual, expected, message) {
@@ -29,17 +34,6 @@ function assertApprox(actual, expected, message) {
     `${message}: erwartet ≈ ${expected}, bekommen ${actual}`,
   );
 }
-
-/** Tiefer Klon des Zustands für «State exakt unverändert»-Vergleiche. */
-function snapshot(state) {
-  return structuredClone(state);
-}
-
-/** Fixer Zeitstempel (ms) für deterministische serialize()-Aufrufe. */
-const FIXED_NOW = 1_700_000_000_000;
-
-/** Bekannte Produzenten-ids aus der Konfiguration. */
-const PRODUCER_IDS = PRODUCERS.map((p) => p.id);
 
 /** Ein Spielzustand mit mehreren Produzenten und Reservoir-Füllung. */
 function makeTestState() {
@@ -118,6 +112,10 @@ describe('serialize', () => {
 });
 
 describe('deserialize: Fallbacks (strukturelle Korruption → initialState(), nie Throw)', () => {
+  // Hinweis (F2, Schritt 5.5): die beiden savedAt-Fälle («savedAt nicht
+  // finite», «savedAt fehlt») sind aus dieser Tabelle raus — korruptes
+  // savedAt ist seit F2 KEIN struktureller Fallback mehr, sondern rettet den
+  // State. Abdeckung (Rettung + keine Offline-Nachzahlung): robustheit.test.js.
   const fallbackCases = [
     ['ungültiges JSON', 'nicht-json'],
     ['leerer String', ''],
@@ -126,8 +124,6 @@ describe('deserialize: Fallbacks (strukturelle Korruption → initialState(), ni
     ['Array statt Object', '[]'],
     ['Object ohne version', '{}'],
     ['Versions-Mismatch (version 999)', '{"version":999,"savedAt":42,"state":{}}'],
-    ['savedAt nicht finite ("x")', '{"version":1,"savedAt":"x","state":{}}'],
-    ['savedAt fehlt', '{"version":1,"state":{}}'],
     ['kaputtes money-Feld (String)', '{"version":1,"savedAt":42,"state":{"money":"verrucht"}}'],
   ];
 

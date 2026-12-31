@@ -1,7 +1,8 @@
 // Unit-Tests für die Upgrade-Logik von Blunt Empire (Meilenstein 3, Schritt 3.2).
 // Lauf: npm test (node --test). Reine Logik-Tests, kein DOM.
-// Floating-Point-Vergleiche laufen über assertApprox mit Toleranz 1e-9 —
-// niemals === auf berechneten Gleitkommazahlen.
+// Floating-Point-Vergleiche laufen über assertApprox aus tests/helpers.js
+// (N34, Schritt 5.5) mit Toleranz 1e-9 — niemals === auf berechneten
+// Gleitkommazahlen.
 //
 // Abgedeckt (Schritt 3.1, Commit 8461b1f):
 //   - clickPower(): CLICK_POWER × 2^(Anzahl Klick-Upgrades), click() nutzt sie
@@ -35,24 +36,7 @@ import {
   PRODUCER_MILESTONES,
   PRODUCERS,
 } from '../src/logic/config.js';
-
-const EPSILON = 1e-9;
-
-/** Floating-Point-Vergleich mit Toleranz. */
-function assertApprox(actual, expected, message) {
-  assert.ok(
-    Math.abs(actual - expected) < EPSILON,
-    `${message}: erwartet ≈ ${expected}, bekommen ${actual}`,
-  );
-}
-
-/** Tiefer Klon des Zustands für «State exakt unverändert»-Vergleiche. */
-function snapshot(state) {
-  return structuredClone(state);
-}
-
-/** Fixer Zeitstempel (ms) für deterministische serialize()-Aufrufe. */
-const FIXED_NOW = 1_700_000_000_000;
+import { assertApprox, snapshot, FIXED_NOW } from './helpers.js';
 
 /**
  * Hilfs-State: initialState() mit den übergebenen Upgrade-ids als besessen.
@@ -361,9 +345,11 @@ describe('Save: ownedUpgrades (src/logic/save.js, Schritt 3.1)', () => {
     assert.equal(loaded.producerCounts.kumpel, 3);
   });
 
-  test('manipulierte ids: gemischtes Array (gültig + "hack" + Zahl) → komplett [] (all-or-nothing)', () => {
-    // Actual-Verhalten (save.js deserialize): ownedUpgrades wird nur übernommen,
-    // wenn ALLE Einträge bekannte ids sind — sonst [] (nicht: nur gültige behalten).
+  test('manipulierte ids: gemischtes Array (gültig + "hack" + Zahl) → per-id gerettet (N31)', () => {
+    // Seit Schritt 5.5 (N31) gilt für ownedUpgrades dasselbe per-id-Muster wie
+    // für unlockedAchievements: gültige ids überleben einzeln, unbekannte
+    // Strings und Nicht-String-Einträge werden einzeln verworfen (Duplikate:
+    // erstes Vorkommen zählt). Die alte all-or-nothing-Mechanik ist weg.
     const gemischt = JSON.stringify({
       version: SAVE_VERSION,
       savedAt: FIXED_NOW,
@@ -376,7 +362,7 @@ describe('Save: ownedUpgrades (src/logic/save.js, Schritt 3.1)', () => {
       },
     });
     const loaded = deserialize(gemischt);
-    assert.deepEqual(loaded.ownedUpgrades, [], 'eine ungültige id verwirft das GESAMTE Array');
+    assert.deepEqual(loaded.ownedUpgrades, ['papers'], 'gültige id überlebt, "hack"/42 fallen einzeln raus');
     assert.equal(loaded.money, 10, 'der Rest des Saves wird trotzdem gerettet');
   });
 
@@ -396,9 +382,9 @@ describe('Save: ownedUpgrades (src/logic/save.js, Schritt 3.1)', () => {
   });
 
   test('serialize: filtert unbekannte ids einzeln raus (gültige bleiben, Reihenfolge erhalten)', () => {
-    // Hinweis (Asymmetrie zu deserialize): serialize übernimmt nur bekannte ids
-    // und behält gültige einzeln; deserialize verwirft bei VERDÄCHTIGEM Array
-    // alles oder nichts.
+    // Hinweis (seit N31, Schritt 5.5): serialize und deserialize filtern jetzt
+    // SYMMETRISCH per-id — die alte Asymmetrie (deserialize: bei verdächtigem
+    // Array alles oder nichts) ist weg.
     const state = initialState();
     state.ownedUpgrades = ['blauerSamt', 'hack', 42, 'papers'];
     const data = JSON.parse(serialize(state, FIXED_NOW));

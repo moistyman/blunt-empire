@@ -8,6 +8,15 @@ export const SELL_PRICE_BASE = 1;
 // Preis steigt pro Kauf um diesen Faktor.
 export const PRICE_FACTOR = 1.15;
 
+// Float-Safe-Guard für Kauf-Checks (Schritt 5.5): buy()/buyUpgrade() erlauben
+// den Kauf, wenn money + PURCHASE_EPSILON >= Preis — Gleitkomm-Restaende (z. B.
+// 9.999999999999998 statt 10 nach Teil-Beträgen) sollen einen eigentlich
+// bezahlbaren Kauf nicht blockieren. Bewusst KEIN Rounding-Fix: Anzeige und
+// Check bleiben ungerundet (Kosmetik «Preisanzeige rundet», M1, bleibt
+// Backlog). Nach dem Kauf wird money per Math.max(0, …) gegen leicht negative
+// Restbeträge abgesichert. Ausgewertet in game.js (buy/buyUpgrade).
+export const PURCHASE_EPSILON = 1e-9;
+
 // Offline-Ertrag (SPIEL.md: «Offline-Ertrag max. 8 h»): Produktion während
 // fehlender Spielzeit wird zeitlich auf diese Sekunden begrenzt. Verwendet in
 // save.js (applyOffline, Schritt 2.2). Bewusst in config.js und nicht in main.js:
@@ -48,6 +57,13 @@ export const SORTEN = [
   { id: 'mondwasser', name: 'Mondwasser', price: 50000 },
   { id: 'drachenhauch', name: 'Drachenhauch', price: 500000 },
 ];
+
+// Kanonische Liste ALLER Einmal-Upgrades (Klick-Upgrades + Sorten) — eine
+// einzige Quelle für Konsumenten, die beide Listen gebrauchen (game.js
+// findUpgrade, save.js BEKANNTE_UPGRADE_IDS). (Schritt 5.5, N35) Die
+// separaten Exports bleiben bestehen: render.js (Schritt 5.3) rendert zwei
+// getrennte Panels und braucht die Listen einzeln.
+export const ALL_UPGRADES = [...CLICK_UPGRADES, ...SORTEN];
 
 // --- Meilenstein 4: Prestige «Neue Stadt» (SPIEL.md:24-27) ---
 

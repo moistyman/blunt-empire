@@ -2,10 +2,12 @@
 // Lauf: npm test (node --test). Reine Logik-Tests, kein DOM, kein Storage.
 // Grundlage: SPIEL.md:24-27 (Ruf-Formel, +10 % Einnahmen, Reset-Umfang) und
 // PLAN.md Meilenstein 4 (Design-Entscheidungen + Schritt 4.2).
-// Floating-Point-Vergleiche laufen über assertApprox — Toleranz 1e-9 für
-// kleine Werte (Multiplikatoren, Beträge < 1000), 1e-6 für große Werte
-// (Geldbeträge im Millionenbereich); niemals === auf berechneten Gleitkommazahlen.
-// State-Unveränderlichkeit wird per structuredClone + deepEqual geprüft.
+// Floating-Point-Vergleiche laufen über assertApprox aus tests/helpers.js
+// (N34, Schritt 5.5) — Toleranz 1e-9 (Helper-Default) für kleine Werte
+// (Multiplikatoren, Beträge < 1000), EPS_GROSS (1e-6, hier definiert) für
+// große Werte (Geldbeträge im Millionenbereich); niemals === auf berechneten
+// Gleitkommazahlen.
+// State-Unveränderlichkeit wird per snapshot + deepEqual geprüft.
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,33 +26,13 @@ import {
 } from '../src/logic/game.js';
 import { SAVE_VERSION, serialize, deserialize, applyOffline } from '../src/logic/save.js';
 import {
-  PRODUCERS,
   PRESTIGE_DIVISOR,
   PRESTIGE_BONUS,
   PRESTIGE_NAME,
 } from '../src/logic/config.js';
+import { assertApprox, snapshot, PRODUCER_IDS, FIXED_NOW } from './helpers.js';
 
-const EPS_KLEIN = 1e-9; // Toleranz für kleine Gleitkommawerte
-const EPS_GROSS = 1e-6; // Toleranz für große Gleitkommawerte
-
-/** Floating-Point-Vergleich mit Toleranz (Default: klein). */
-function assertApprox(actual, expected, message, epsilon = EPS_KLEIN) {
-  assert.ok(
-    Math.abs(actual - expected) < epsilon,
-    `${message}: erwartet ≈ ${expected}, bekommen ${actual}`,
-  );
-}
-
-/** Tiefer Klon des Zustands für «State exakt unverändert»-Vergleiche. */
-function snapshot(state) {
-  return structuredClone(state);
-}
-
-/** Bekannte Produzenten-ids aus der Konfiguration. */
-const PRODUCER_IDS = PRODUCERS.map((p) => p.id);
-
-/** Fixer Zeitstempel (ms) für deterministische serialize()-Aufrufe. */
-const FIXED_NOW = 1_700_000_000_000;
+const EPS_GROSS = 1e-6; // Toleranz für große Gleitkommawerte (Helper-Default ist 1e-9)
 
 describe('Config: Prestige-Werte (Schritt 4.1, SPIEL.md:24-27)', () => {
   test('PRESTIGE_DIVISOR = 1000000, PRESTIGE_BONUS = 0.1, PRESTIGE_NAME = «Neue Stadt»', () => {

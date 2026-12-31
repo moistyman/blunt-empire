@@ -1,7 +1,7 @@
 // Unit-Tests für die Spiel-Logik von Blunt Empire (Meilenstein 1, Schritt 1.2).
 // Lauf: npm test (node --test). Reine Logik-Tests, kein DOM.
-// Floating-Point-Vergleiche laufen über assertApprox mit Toleranz 1e-9 —
-// niemals === auf Gleitkommazahlen.
+// Floating-Point-Vergleiche laufen über assertApprox aus tests/helpers.js
+// (N34, Schritt 5.5) mit Toleranz 1e-9 — niemals === auf Gleitkommazahlen.
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,23 +20,7 @@ import {
   PRICE_FACTOR,
   PRODUCERS,
 } from '../src/logic/config.js';
-
-const EPSILON = 1e-9;
-
-/** Floating-Point-Vergleich mit Toleranz. */
-function assertApprox(actual, expected, message) {
-  assert.ok(
-    Math.abs(actual - expected) < EPSILON,
-    `${message}: erwartet ≈ ${expected}, bekommen ${actual}`,
-  );
-}
-
-/** Tiefer Klon des Zustands für «State exakt unverändert»-Vergleiche. */
-function snapshot(state) {
-  return structuredClone(state);
-}
-
-const PRODUCER_IDS = PRODUCERS.map((p) => p.id);
+import { assertApprox, snapshot, PRODUCER_IDS } from './helpers.js';
 
 describe('initialState (src/logic/state.js)', () => {
   test('alle Felder sind 0/leer, producerCounts enthält jede Producer-id aus config', () => {
