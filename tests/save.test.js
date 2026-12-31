@@ -17,6 +17,7 @@ import {
   OFFLINE_CAP_SECONDS,
   SELL_PRICE_BASE,
   PRODUCERS,
+  ACHIEVEMENTS,
 } from '../src/logic/config.js';
 
 const EPSILON = 1e-6; // Toleranz für große Gleitkommawerte
@@ -293,5 +294,105 @@ describe('Integration: Speichern → Zeit springen → Laden → Offline-Ertrag'
 
     assert.equal(effective, OFFLINE_CAP_SECONDS, 'auf 28800 s gedeckelt');
     assertApprox(loaded.money, 500 * OFFLINE_CAP_SECONDS, 'maximal 8 h Ertrag');
+  });
+});
+
+describe('unlockedAchievements (Schritt 5.1, additiv — SAVE_VERSION bleibt 1)', () => {
+  test('Round-Trip behält freigeschaltete Erfolge (Reihenfolge bleibt erhalten)', () => {
+    const state = makeTestState();
+    state.unlockedAchievements = ['erste-zug', 'crew', 'millionaer'];
+
+    const data = JSON.parse(serialize(state, FIXED_NOW));
+    const loaded = deserialize(serialize(state, FIXED_NOW));
+
+    assert.equal(data.version, SAVE_VERSION, 'additives Feld erzwingt keine Versions-Erhöhung');
+    assert.deepEqual(loaded.unlockedAchievements, ['erste-zug', 'crew', 'millionaer'], 'ids + Reihenfolge überleben');
+    assert.deepEqual(loaded, state, 'kompletter State-Kern deep-equal');
+  });
+
+  test('serialize schreibt das Feld, filtert unbekannte ids und mutiert den State nicht', () => {
+    const state = makeTestState();
+    state.unlockedAchievements = ['erste-zug', 'fake-id', 'haendig'];
+
+    const data = JSON.parse(serialize(state, FIXED_NOW));
+
+    assert.deepEqual(
+      data.state.unlockedAchievements,
+      ['erste-zug', 'haendig'],
+      'unbekannte id wird nicht serialisiert, Reihenfolge erhalten',
+    );
+    assert.deepEqual(state.unlockedAchievements, ['erste-zug', 'fake-id', 'haendig'], 'State bleibt unverändert');
+
+    const kaputt = makeTestState();
+    kaputt.unlockedAchievements = null;
+    assert.deepEqual(
+      JSON.parse(serialize(kaputt, FIXED_NOW)).state.unlockedAchievements,
+      [],
+      'null-Feld serialisiert als []',
+    );
+  });
+
+  test('alter Save OHNE unlockedAchievements-Feld (M2/M3/M4-Format) → [], Rest gerettet', () => {
+    const alterSave = JSON.stringify({
+      version: SAVE_VERSION,
+      savedAt: FIXED_NOW,
+      state: {
+        money: 777,
+        blunts: 3,
+        bluntsTotal: 5000,
+        ownedUpgrades: ['papers'],
+        producerCounts: { kumpel: 2 },
+        // reputation/lifetimeMoney/unlockedAchievements fehlen bewusst (Altsave)
+      },
+    });
+
+    const loaded = deserialize(alterSave);
+
+    assert.deepEqual(loaded.unlockedAchievements, [], 'fehlendes Feld → Default []');
+    assert.equal(loaded.reputation, 0, 'Prestige-Felder defaulten weiterhin auf 0');
+    assert.equal(loaded.lifetimeMoney, 0);
+    assert.equal(loaded.money, 777, 'übrige Felder werden gerettet');
+    assert.equal(loaded.producerCounts.kumpel, 2);
+    assert.deepEqual(loaded.ownedUpgrades, ['papers']);
+  });
+
+  test('manipulierte Liste: unbekannte id, Duplikat, Zahl, null-Eintrag → per-id bereinigt', () => {
+    const manipuliert = JSON.stringify({
+      version: SAVE_VERSION,
+      savedAt: FIXED_NOW,
+      state: {
+        unlockedAchievements: ['erste-zug', 'gibtEsNicht', 'erste-zug', 42, null, 'haendig'],
+      },
+    });
+
+    const loaded = deserialize(manipuliert);
+
+    assert.deepEqual(
+      loaded.unlockedAchievements,
+      ['erste-zug', 'haendig'],
+      'nur bekannte ids, gededupet (erstes Vorkommen gewinnt), Nicht-Strings verworfen, Reihenfolge erhalten',
+    );
+  });
+
+  test('Feld ist kein Array (null/String/Zahl/Object) → []', () => {
+    for (const wert of [null, 'erste-zug', 42, {}]) {
+      const json = JSON.stringify({
+        version: SAVE_VERSION,
+        savedAt: FIXED_NOW,
+        state: { unlockedAchievements: wert },
+      });
+      assert.deepEqual(deserialize(json).unlockedAchievements, [], `wert=${String(wert)} → []`);
+    }
+  });
+
+  test('Gegenprobe: alle bekannten Erfolgs-ids (config.ACHIEVEMENTS) werden durchgelassen', () => {
+    const alleIds = ACHIEVEMENTS.map((a) => a.id);
+    const json = JSON.stringify({
+      version: SAVE_VERSION,
+      savedAt: FIXED_NOW,
+      state: { unlockedAchievements: alleIds },
+    });
+
+    assert.deepEqual(deserialize(json).unlockedAchievements, alleIds, 'Filter verwirft nur UNBEKANNTE ids');
   });
 });
