@@ -1,6 +1,7 @@
 // Reine Spiel-Logik von Blunt Empire — nur Logik, kein Zugriff auf Anzeige oder Umgebung.
 //
-// Zustands-Vertrag (siehe state.js): state = { money, blunts, producerCounts }.
+// Zustands-Vertrag (siehe state.js):
+// state = { money, blunts, bluntsTotal, producerCounts }.
 // Alle Funktionen mutieren state bewusst und sind damit testbar (z. B. mit node --test).
 // Keine Rundung in der Logik — Formatierung ist Sache von Schritt 1.3.
 
@@ -39,13 +40,16 @@ export function bluntsPerSecond(state) {
 }
 
 /**
- * Klick auf den grossen Blunt: dreht CLICK_POWER Blunts ins Reservoir.
- * Design-Entscheidung: mutiert state.blunts und gibt die gedrehte Menge zurück.
+ * Klick auf den grossen Blunt: dreht CLICK_POWER Blunts ins Reservoir und zählt
+ * sie auf dem kumulativen Zähler bluntsTotal (nie zurückgesetzt, Schritt 1.7).
+ * Design-Entscheidung: mutiert state.blunts und state.bluntsTotal und gibt die
+ * gedrehte Menge zurück.
  * @param {object} state Spielzustand (wird mutiert)
  * @returns {number} gedrehte Blunts (= CLICK_POWER)
  */
 export function click(state) {
   state.blunts += CLICK_POWER;
+  state.bluntsTotal += CLICK_POWER;
   return CLICK_POWER;
 }
 
@@ -78,6 +82,10 @@ export function buy(state, id) {
  * verkauft» (Kernschleife aus SPIEL.md). Die sichtbare Drehrate kommt aus
  * bluntsPerSecond(), nicht aus dem Reservoir.
  *
+ * Kumulativer Zähler (Schritt 1.7): Die hier produzierte Menge geht ZUSÄTZLICH
+ * auf state.bluntsTotal (Klicks zählt click() selbst). Das Reservoir-Verhalten
+ * (Verkauf + Leeren) bleibt unverändert.
+ *
  * @param {object} state Spielzustand (wird mutiert)
  * @param {number} seconds vergangene Zeit in Sekunden
  */
@@ -85,7 +93,9 @@ export function update(state, seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return;
   }
-  state.blunts += bluntsPerSecond(state) * seconds;
+  const produziert = bluntsPerSecond(state) * seconds;
+  state.blunts += produziert;
+  state.bluntsTotal += produziert;
   const verkauft = state.blunts; // komplettes Reservoir wird sofort verkauft
   state.money += verkauft * SELL_PRICE_BASE;
   state.blunts = 0;

@@ -60,6 +60,14 @@ function useFakeDom() {
   return makeNode('div'); // #app-Container
 }
 
+// Label der Stat-Zeile, die den Wert-Knoten mit der uebergebenen id enthaelt.
+function statLabel(root, valueId) {
+  const stats = root.querySelector('.stats');
+  const row = stats.children.find((child) => child.querySelector(`#${valueId}`));
+  assert.ok(row, `keine Stat-Zeile mit #${valueId} gefunden`);
+  return row.querySelector('.stat-label').textContent;
+}
+
 // --- Tests ------------------------------------------------------------------
 
 test('buildUI: Klick-Fläche, Stat-Zeilen und 2 Kauf-Buttons (kumpel/maschine)', () => {
@@ -73,6 +81,9 @@ test('buildUI: Klick-Fläche, Stat-Zeilen und 2 Kauf-Buttons (kumpel/maschine)',
   for (const id of ['stat-money', 'stat-blunts', 'stat-rate']) {
     assert.ok(root.querySelector(`#${id}`), `#${id} existiert`);
   }
+  // Schritt 1.7: die Blunts-Zeile zeigt den kumulativen Zaehler, nicht das
+  // Reservoir — das Label sagt das auch.
+  assert.equal(statLabel(root, 'stat-blunts'), 'Blunts gedreht');
   for (const id of ['kumpel', 'maschine']) {
     const card = root.querySelector(`.producer-card[data-id="${id}"]`);
     assert.ok(card, `Produzenten-Karte für "${id}" existiert`);
@@ -96,6 +107,18 @@ test('updateUI: kumpel-Button disabled bei money=0, enabled bei money>=10', () =
   assert.equal(kumpel.disabled, true, 'money=0 < Preis 10 -> disabled');
   assert.equal(root.querySelector('#stat-money').textContent, '0 $');
   assert.equal(root.querySelector('#stat-rate').textContent, '0 Blunts/s');
+  assert.equal(root.querySelector('#stat-blunts').textContent, '0');
+
+  // Schritt 1.7: die Blunts-Zeile folgt state.bluntsTotal (kumulativ) und
+  // NICHT state.blunts (Reservoir, das jeder Tick auf 0 setzt).
+  state.blunts = 99; // Reservoir — darf nicht in der Anzeige landen
+  state.bluntsTotal = 42;
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#stat-blunts').textContent,
+    '42',
+    'Anzeige zeigt den kumulativen Zaehler, nicht das Reservoir',
+  );
 
   state.money = 10; // genau genug für Kumpel (10), nicht für Drehmaschine (120)
   updateUI(root, state);

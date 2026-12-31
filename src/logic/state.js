@@ -7,9 +7,13 @@ import { PRODUCERS } from './config.js';
  * Erzeugt einen frischen Spielzustand.
  * Die Produzenten-Anzahlen werden aus config.PRODUCERS abgeleitet (keine doppelten IDs).
  *
- * @returns {{ money: number, blunts: number, producerCounts: Record<string, number> }}
+ * @returns {{ money: number, blunts: number, bluntsTotal: number, producerCounts: Record<string, number> }}
  *   money: verfügbares Geld in $
  *   blunts: Reservoir — gedrehte, noch nicht verkaufte Blunts (wird von update() geleert)
+ *   bluntsTotal: kumulativer Zähler — alle Blunts, die je gedreht wurden (Klicks +
+ *     Produktion), werden nie zurückgesetzt; Grundlage für die UI-Anzeige
+ *     «Blunts gedreht» (Schritt 1.7). Das Reservoir (blunts) wird jeder update()
+ *     auf 0 gesetzt und ist deshalb NICHT als Anzeige geeignet.
  *   producerCounts: Anzahl gekaufter Produzenten je id
  */
 export function initialState() {
@@ -20,6 +24,7 @@ export function initialState() {
   return {
     money: 0,
     blunts: 0,
+    bluntsTotal: 0,
     producerCounts,
   };
 }

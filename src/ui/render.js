@@ -50,8 +50,9 @@ function producerCard(producer, handlers) {
  * Baut die komplette UI-Struktur in root (dem #app-Container) auf:
  *   a) Kopfbereich mit Titel
  *   b) grosser quadratischer Klick-Bereich (button#click-area)
- *   c) Anzeige-Zeilen: Geld (#stat-money), Blunts-Reservoir (#stat-blunts),
- *      Produktion (#stat-rate) — alle formatiert mit formatNumber
+ *   c) Anzeige-Zeilen: Geld (#stat-money), «Blunts gedreht» (#stat-blunts,
+ *      kumulativer Zähler state.bluntsTotal — NICHT das Reservoir, das jeder
+ *      Tick leert), Produktion (#stat-rate) — alle formatiert mit formatNumber
  *   d) Produzenten-Liste (#producers): pro Eintrag aus config.PRODUCERS eine Karte
  *
  * @param {HTMLElement} root Container-Element (z. B. document.getElementById('app'))
@@ -76,7 +77,7 @@ export function buildUI(root, handlers) {
   const stats = el('section', 'stats');
   stats.append(
     statRow('stat-money', 'Geld'),
-    statRow('stat-blunts', 'Blunts'),
+    statRow('stat-blunts', 'Blunts gedreht'),
     statRow('stat-rate', 'Produktion'),
   );
   root.appendChild(stats);
@@ -100,7 +101,9 @@ export function buildUI(root, handlers) {
  */
 export function updateUI(root, state) {
   root.querySelector('#stat-money').textContent = formatNumber(state.money) + ' $';
-  root.querySelector('#stat-blunts').textContent = formatNumber(state.blunts);
+  // Kumulativer Zähler statt Reservoir: state.blunts wird jeden Tick auf 0
+  // gesetzt (Auto-Verkauf) und würde flackern — Anzeige ist state.bluntsTotal.
+  root.querySelector('#stat-blunts').textContent = formatNumber(state.bluntsTotal);
   root.querySelector('#stat-rate').textContent = formatNumber(bluntsPerSecond(state)) + ' Blunts/s';
 
   for (const producer of PRODUCERS) {

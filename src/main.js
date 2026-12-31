@@ -50,15 +50,23 @@ if (typeof document !== 'undefined') {
   const state = initialState();
   console.log('Startzustand:', state);
 
-  // 2) Klicken fuellt das Reservoir
+  // 2) Klicken fuellt das Reservoir UND den kumulativen Zaehler bluntsTotal
   click(state);
   click(state);
   click(state);
-  console.log('Nach 3 Klicks: blunts =', state.blunts, '(money unveraendert:', state.money + ')');
+  console.log(
+    'Nach 3 Klicks: Reservoir blunts =', state.blunts,
+    ', bluntsTotal =', state.bluntsTotal,
+    '(money unveraendert:', state.money + ')',
+  );
 
   // 3) 10 s vergehen: keine Produzenten -> keine Produktion, aber Reservoir wird verkauft
   update(state, 10);
-  console.log('Nach update(10 s): blunts =', state.blunts, ', money =', state.money, '(3 Blunts a 1 $ verkauft)');
+  console.log(
+    'Nach update(10 s): Reservoir blunts =', state.blunts,
+    '(verkauft), bluntsTotal =', state.bluntsTotal,
+    '(zaehlt weiter), money =', state.money, '(3 Blunts a 1 $ verkauft)',
+  );
 
   // 4) Kaufversuch mit zu wenig Geld: false, State unveraendert
   const vorKauf = JSON.parse(JSON.stringify(state));
@@ -78,7 +86,7 @@ if (typeof document !== 'undefined') {
 
   // 6) Produktion ueber Zeit: 1 Kumpel = 0.1 Blunts/s -> nach 30 s + 3 $
   update(state, 30);
-  console.log('Nach update(30 s) mit 1 Kumpel: money =', state.money, ', blunts =', state.blunts);
+  console.log('Nach update(30 s) mit 1 Kumpel: money =', state.money, ', Reservoir blunts =', state.blunts, ', bluntsTotal =', state.bluntsTotal);
   console.log('bluntsPerSecond:', bluntsPerSecond(state));
 
   // 7) Bruchteil-Sekunden funktioniert (kein Rundung in der Logik)

@@ -43,6 +43,7 @@ describe('initialState (src/logic/state.js)', () => {
     const state = initialState();
     assert.equal(state.money, 0);
     assert.equal(state.blunts, 0);
+    assert.equal(state.bluntsTotal, 0, 'kumulativer Zaehler startet bei 0 (Schritt 1.7)');
     assert.deepEqual(
       Object.keys(state.producerCounts).sort(),
       [...PRODUCER_IDS].sort(),
@@ -52,7 +53,7 @@ describe('initialState (src/logic/state.js)', () => {
       assert.equal(state.producerCounts[id], 0, `Anzahl von ${id} startet bei 0`);
     }
     // Vertrag aus state.js: der Zustand besteht genau aus diesen Feldern.
-    assert.deepEqual(Object.keys(state).sort(), ['blunts', 'money', 'producerCounts']);
+    assert.deepEqual(Object.keys(state).sort(), ['blunts', 'bluntsTotal', 'money', 'producerCounts']);
   });
 
   test('jeder Aufruf liefert einen unabhängigen, frischen Zustand', () => {
@@ -72,6 +73,7 @@ describe('click (src/logic/game.js)', () => {
     const returned = click(state);
     assert.equal(returned, CLICK_POWER, 'click gibt die gedrehte Menge zurück');
     assert.equal(state.blunts, CLICK_POWER, 'ein Klick dreht genau CLICK_POWER Blunts');
+    assert.equal(state.bluntsTotal, CLICK_POWER, 'Klick zählt auf den kumulativen Zaehler (Schritt 1.7)');
     assert.equal(state.money, 0, 'money darf durch Klicks nicht steigen');
     assert.deepEqual(state.producerCounts, { kumpel: 0, maschine: 0 });
   });
@@ -82,6 +84,7 @@ describe('click (src/logic/game.js)', () => {
       click(state);
     }
     assert.equal(state.blunts, 5 * CLICK_POWER);
+    assert.equal(state.bluntsTotal, 5 * CLICK_POWER, 'bluntsTotal summiert über alle Klicks');
     assert.equal(state.money, 0);
   });
 });
@@ -93,6 +96,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     update(state, 30);
     assertApprox(state.money, 3, 'Geld nach 30 s mit 1 kumpel (0.1/s à 1 $)');
     assert.equal(state.blunts, 0, 'Reservoir wird komplett verkauft');
+    assertApprox(state.bluntsTotal, 3, 'produzierte Blunts zählen auf den kumulativen Zaehler');
   });
 
   test('1 maschine über 10 s: +10 $', () => {
@@ -101,6 +105,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     update(state, 10);
     assertApprox(state.money, 10, 'Geld nach 10 s mit 1 maschine (1/s à 1 $)');
     assert.equal(state.blunts, 0);
+    assert.equal(state.bluntsTotal, 10, 'Produktion zählt auf bluntsTotal');
   });
 
   test('Bruchteil-Sekunden: 0.25 s mit 1 maschine → +0.25 $ (Toleranz 1e-9)', () => {
@@ -109,6 +114,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     update(state, 0.25);
     assertApprox(state.money, 0.25, 'Geld nach 0.25 s mit 1 maschine');
     assert.equal(state.blunts, 0);
+    assert.equal(state.bluntsTotal, 0.25, 'Bruchteil zählt auf bluntsTotal');
   });
 
   test('Bruchteil mit kumpel: 7.5 s → 0.75 $', () => {
@@ -116,6 +122,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     state.producerCounts.kumpel = 1;
     update(state, 7.5);
     assertApprox(state.money, 0.75, 'Geld nach 7.5 s mit 1 kumpel');
+    assertApprox(state.bluntsTotal, 0.75, 'bluntsTotal folgt der Produktion');
   });
 
   test('Reservoir: geklickte Blunts werden beim update vollständig zu SELL_PRICE_BASE verkauft', () => {
@@ -126,6 +133,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     update(state, 5);
     assertApprox(state.money, 7 * SELL_PRICE_BASE, '7 Klick-Blunts à 1 $ verkauft');
     assert.equal(state.blunts, 0);
+    assert.equal(state.bluntsTotal, 7 * CLICK_POWER, 'Klicks bleiben auch nach Verkauf am Zaehler zaehlen');
   });
 
   test('Reservoir + Produktion: 5 Klicks + 1 maschine über 10 s → 15 $', () => {
@@ -137,6 +145,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     update(state, 10);
     assertApprox(state.money, 5 + 10, '5 Klick-Blunts + 10 s Produktion à 1/s verkauft');
     assert.equal(state.blunts, 0);
+    assert.equal(state.bluntsTotal, 5 + 10, 'Klicks + Produktion zaehlen beide auf bluntsTotal');
   });
 
   test('mehrere update-Aufrufe akkumulieren (Zeitbasis, nicht pro Frame)', () => {
@@ -146,6 +155,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
     update(state, 10);
     update(state, 10);
     assertApprox(state.money, 3, '3 × 10 s mit 0.1/s ergibt 3 $');
+    assertApprox(state.bluntsTotal, 3, 'bluntsTotal akkumuliert über mehrere Updates');
   });
 
   test('seconds = 0, negativ, NaN und ±Infinity sind No-ops (State exakt unverändert)', () => {
@@ -153,6 +163,7 @@ describe('update (Reservoir-Modell, zeitbasierte Produktion)', () => {
       const state = initialState();
       state.money = 25;
       state.blunts = 4;
+      state.bluntsTotal = 17;
       state.producerCounts.kumpel = 2;
       state.producerCounts.maschine = 1;
       const vor = snapshot(state);
@@ -248,17 +259,19 @@ describe('Integration: Smoke-Pfad Klicks + Käufe + update', () => {
   test('dokumentierter Pfad bleibt über mehrere Aufrufe konsistent', () => {
     const state = initialState();
 
-    // 1) 10 Klicks → Reservoir 10, Geld unverändert
+    // 1) 10 Klicks → Reservoir 10, Geld unverändert, Zaehler zählt mit
     for (let i = 0; i < 10; i += 1) {
       click(state);
     }
     assert.equal(state.blunts, 10);
     assert.equal(state.money, 0);
+    assert.equal(state.bluntsTotal, 10, '10 Klicks zählen auf bluntsTotal');
 
     // 2) 1 s vergehen: 10 Blunts à 1 $ verkauft → 10 $, Reservoir leer
     update(state, 1);
     assertApprox(state.money, 10, 'nach Verkauf der 10 Klick-Blunts');
     assert.equal(state.blunts, 0);
+    assert.equal(state.bluntsTotal, 10, 'keine Produzenten → keine zusätzliche Produktion, Zaehler bleibt');
 
     // 3) 1. kumpel für 10 $ → 0 $ übrig, Preis steigt auf ~11.5
     assert.equal(buy(state, 'kumpel'), true);
@@ -272,6 +285,7 @@ describe('Integration: Smoke-Pfad Klicks + Käufe + update', () => {
     update(state, 30);
     assertApprox(state.money, 15, 'nach 12 Klicks + 30 s Produktion');
     assert.equal(state.blunts, 0);
+    assertApprox(state.bluntsTotal, 10 + 12 + 3, 'Zaehler = 10 Klicks + 12 Klicks + 3 produzierte');
 
     // 5) 2. kumpel für ~11.5 $ → ~3.5 $ übrig, bps = 0.2
     assert.equal(buy(state, 'kumpel'), true);
@@ -283,6 +297,7 @@ describe('Integration: Smoke-Pfad Klicks + Käufe + update', () => {
     update(state, 60);
     assertApprox(state.money, 15.5, 'nach 60 s mit 2 kumpel');
     assert.equal(state.blunts, 0);
+    assertApprox(state.bluntsTotal, 25 + 12, 'Zaehler zählt die 12 produzierten Blunts mit');
 
     // 7) Kaufversuch mit zu wenig Geld (15.5 < 120) ändert nichts
     const vor = snapshot(state);
