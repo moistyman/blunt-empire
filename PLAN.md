@@ -85,7 +85,7 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
   - Test: `node --test` — Serialisierungsrunde, Korruption, Version mismatch, Cap 8 h,
     negative/NaN-Zeiten.
 
-- [ ] **2.3 Browser-Anbindung: Autosave + Offline beim Laden**
+- [x] **2.3 Browser-Anbindung: Autosave + Offline beim Laden**
   - Dateien: `src/main.js` (Storage-Glue; DOM/localStorage nur hier und in src/ui)
   - Ziel: Save alle 10 s in localStorage + beim `pagehide`; beim Start: Save laden →
     deserialize → vergangene Zeit ermitteln → `applyOffline` → Tick starten.
