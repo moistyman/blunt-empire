@@ -8,7 +8,7 @@
 //   Storage, kein Tick.
 
 import { initialState } from './logic/state.js';
-import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
+import { click, buy, update, producerPrice, bluntsPerSecond, buyUpgrade, clickPower, salePrice } from './logic/game.js';
 import { formatNumber } from './logic/format.js';
 import { OFFLINE_CAP_SECONDS } from './logic/config.js';
 import { serialize, deserialize, applyOffline } from './logic/save.js';
@@ -89,6 +89,19 @@ if (typeof document !== 'undefined') {
     },
     onBuy: (id) => {
       buy(state, id);
+      updateUI(root, state);
+    },
+    // Schritt 3.4: Upgrade-Käufe verdrahten. buyUpgrade() wirft bewusst bei
+    // unbekannter id (Konsistenz zu buy()/producerPrice()). Die UI-Leiste
+    // schickt nur ids aus config.CLICK_UPGRADES/SORTEN, der Throw ist also
+    // defensive Absicherung — try/catch hält den Klick-Handler crash-frei
+    // (schlichteste Variante: ein Block statt Guard über beide Config-Listen).
+    onBuyUpgrade: (id) => {
+      try {
+        buyUpgrade(state, id);
+      } catch (fehler) {
+        console.warn('Blunt Empire: Upgrade-Kauf abgelehnt (unbekannte id?):', id, fehler);
+      }
       updateUI(root, state);
     },
   });
@@ -237,6 +250,29 @@ if (typeof document !== 'undefined') {
   const r2 = applyOffline(offlineState, NaN);
   console.log('applyOffline(-5) =', r1, ', applyOffline(NaN) =', r2,
     '-> State unveraendert:', JSON.stringify(offlineState) === vorNoop);
+
+  // 10) Upgrade-Kaeufe (Schritt 3.4, gleiche Logik wie der Browser-Handler):
+  //     Kauf wirkt, Einmal-Kauf, salePrice der Sorten, unbekannte id -> Error
+  console.log('--- Upgrades (Schritt 3.4) ---');
+  const upState = initialState();
+  upState.money = 1000; // reicht fuer Papers (50 $) und Blauer Samt (500 $)
+  const up1 = buyUpgrade(upState, 'papers');
+  console.log('buyUpgrade("papers"):', up1, '-> money =', upState.money,
+    ', clickPower =', clickPower(upState), '(1 -> 2)');
+  click(upState);
+  console.log('Nach 1 Klick mit "papers": Reservoir blunts =', upState.blunts, '(+2 statt +1)');
+  const up2 = buyUpgrade(upState, 'blauerSamt');
+  console.log('buyUpgrade("blauerSamt"):', up2, '-> money =', upState.money,
+    ', salePrice =', salePrice(upState), '(1 -> 2)');
+  const up3 = buyUpgrade(upState, 'papers');
+  console.log('buyUpgrade("papers") nochmal (Einmal-Kauf):', up3,
+    '-> money unveraendert:', upState.money);
+  try {
+    buyUpgrade(upState, 'gibtEsNicht');
+    console.log('FEHLER: buyUpgrade(unbekannte id) hat NICHT geworfen!');
+  } catch (fehler) {
+    console.log('buyUpgrade("gibtEsNicht") wirft Error (wie erwartet):', fehler.message);
+  }
 
   console.log('--- Smoke-Test vorbei ---');
 }

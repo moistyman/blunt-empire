@@ -1,12 +1,12 @@
 // Darstellung von Blunt Empire — DOM-Zugriff NUR in diesem File (und src/main.js),
 // niemals in src/logic. Reine Anzeige-Funktionen: keine Spiellogik, ausser
-// Aufrufen von producerPrice()/bluntsPerSecond()/salePrice()/hasUpgrade() aus
-// src/logic/game.js und dem Auslesen von state/config. Events werden nicht hier
-// verdrahtet, sondern kommen von main.js via handlers ({ onClick, onBuy,
-// onBuyUpgrade }).
+// Aufrufen von producerPrice()/bluntsPerSecond()/salePrice()/hasUpgrade()/
+// milestoneMultiplier() aus src/logic/game.js und dem Auslesen von state/config.
+// Events werden nicht hier verdrahtet, sondern kommen von main.js via handlers
+// ({ onClick, onBuy, onBuyUpgrade }).
 
 import { PRODUCERS, PRODUCER_MILESTONES, CLICK_UPGRADES, SORTEN } from '../logic/config.js';
-import { producerPrice, bluntsPerSecond, salePrice, hasUpgrade } from '../logic/game.js';
+import { producerPrice, bluntsPerSecond, salePrice, hasUpgrade, milestoneMultiplier } from '../logic/game.js';
 import { formatNumber } from '../logic/format.js';
 
 function el(tag, className, text) {
@@ -28,13 +28,15 @@ function statRow(id, label) {
 /**
  * Triviale Ableitung NUR für die Anzeige (Schritt 3.3, bewusst KEINE
  * Spiellogik): wie viele Stufen-Schwellen aus config.PRODUCER_MILESTONES hat
- * der Bestand erreicht, und wie lautet der Multiplikator (2^erreichte Stufen,
- * max. ×8)? Die Rate selbst kommt unverändert aus bluntsPerSecond() — hier
- * wird nur der Fortschritts-Text aus denselben config-Werten abgeleitet.
+ * der Bestand erreicht (für den Fortschritts-Text)? Der Multiplikator kommt
+ * seit der Review-Nacharbeit zu 3.3 NICHT mehr aus einer hier duplizierten
+ * 2^erreichte-Formel, sondern aus dem Export milestoneMultiplier() aus
+ * src/logic/game.js — dieselbe Quelle wie bluntsPerSecond(), kein
+ * Divergenz-Risiko. Die Rate selbst kommt unverändert aus bluntsPerSecond().
  */
 function milestoneInfo(count) {
   const erreicht = PRODUCER_MILESTONES.filter((schwelle) => count >= schwelle).length;
-  return { erreicht, multiplier: Math.pow(2, erreicht), naechste: PRODUCER_MILESTONES[erreicht] };
+  return { erreicht, multiplier: milestoneMultiplier(count), naechste: PRODUCER_MILESTONES[erreicht] };
 }
 
 // Eine Produzenten-Karte: Name, Anzahl, Blunts/s, Stufen-Fortschritt, Kauf-Button mit Preis.
@@ -79,8 +81,9 @@ function upgradeCard(upgrade, handlers) {
   button.type = 'button';
   button.dataset.id = upgrade.id;
   button.addEventListener('click', () => {
-    // onBuyUpgrade ist ein optionaler Handler: main.js verdrahtet ihn erst in
-    // Schritt 3.4 — bis dahin darf ein Klick nichts kaputten (kein Crash).
+    // onBuyUpgrade bleibt ein optionaler Handler (defensive Absicherung): main.js
+    // verdrahtet ihn seit Schritt 3.4, ein Klick ohne Handler darf aber nichts
+    // kaputten (kein Crash).
     handlers.onBuyUpgrade?.(upgrade.id);
   });
   card.appendChild(button);
@@ -104,8 +107,8 @@ function upgradeCard(upgrade, handlers) {
  *
  * @param {HTMLElement} root Container-Element (z. B. document.getElementById('app'))
  * @param {{ onClick: () => void, onBuy: (id: string) => void, onBuyUpgrade?: (id: string) => void }} handlers
- *   Callbacks aus main.js. onBuyUpgrade ist optional (Verdrahtung erst in
- *   Schritt 3.4); fehlt er, tut der Klick auf Upgrade-Buttons nichts.
+ *   Callbacks aus main.js. onBuyUpgrade ist optional; main.js verdrahtet ihn
+ *   seit Schritt 3.4. Fehlt er, tut der Klick auf Upgrade-Buttons nichts.
  */
 export function buildUI(root, handlers) {
   root.textContent = ''; // Placeholder-Text aus index.html ersetzen

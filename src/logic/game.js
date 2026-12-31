@@ -77,10 +77,12 @@ export function salePrice(state) {
  * (10/25/50) ist erreicht, sobald der Bestand sie erreicht/überschreitet —
  * ohne Kauf, ohne Speicherung im State (aus producerCounts abgeleitet).
  * Je erreichte Stufe ×2 (max. 3 Stufen → ×8).
+ * Exportiert seit Review-Nacharbeit zu 3.3: die UI (render.js) leitet daraus
+ * ihren Badge ab und nutzt denselben Export statt einer duplizierten Formel.
  * @param {number} count Bestand des Produzenten
  * @returns {number} Multiplikator (1, 2, 4 oder 8)
  */
-function milestoneMultiplier(count) {
+export function milestoneMultiplier(count) {
   const erreicht = PRODUCER_MILESTONES.filter((schwelle) => count >= schwelle).length;
   return Math.pow(2, erreicht);
 }
