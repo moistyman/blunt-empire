@@ -1,5 +1,7 @@
 /* Blunt Empire — Mobile-first, dunkles Comic-Theme.
-   Keine Animationen/Übergänge (kommen erst in Meilenstein 5). */
+   Animationen seit Schritt 5.4: ausschliesslich transform/opacity (Klick-Puls,
+   Stat-Pop, Toast-Slide-in — siehe Abschnitt «Animationen» unten);
+   @media (prefers-reduced-motion: reduce) schaltet sie komplett ab. */
 
 /* Minimal-Reset */
 *,
@@ -202,7 +204,7 @@ body {
 /* e) Upgrade-Bereiche (Schritt 3.3): gleiches Karten-Muster wie die
    Produzenten (gleiches Grid/Karten-Design), zwei Gruppen mit Überschrift.
    Mobile-first: das Grid bricht wie bei .producers auf schmalen Screens
-   automatisch auf 1 Spalte um. Keine Animationen (Meilenstein 5). */
+   automatisch auf 1 Spalte um. */
 
 .upgrades {
   display: flex;
@@ -283,8 +285,7 @@ body {
 /* f) Prestige-Bereich «Neue Stadt» (Schritt 4.3): gleiches Panel-/Karten-
    Muster wie .upgrades (Panel-Hintergrund, Kontur,radius), eigene Zeilen
    untereinander. Mobile-first: #app ist eine schmale 1-Spalten-Spalte, der
-   Bereich bleibt 1 Spalte (flex-column). Keine Animationen/Übergänge
-   (Meilenstein 5). */
+   Bereich bleibt 1 Spalte (flex-column). */
 
 .prestige {
   display: flex;
@@ -375,6 +376,167 @@ body {
 
 .prestige-cancel:active {
   transform: translateY(2px);
+}
+
+/* g) Erfolge-Panel (Schritt 5.3 Struktur, 5.4 Grundgestaltung): gleiches
+   Panel-Muster wie .prestige; je Erfolg eine kleine Karte. Das ✓-Zeichen
+   setzt updateUI (Text), die Zustandsfarben kommen hier aus CSS:
+   .unlocked in Akzent-Gruen wie .upgrade-card.owned, .locked gedaempft. */
+
+.achievements {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: var(--bg-panel);
+  border: 3px solid var(--kontur-soft);
+  border-radius: 4px 14px 14px 14px; /* comic-artige Sprechblasen-Kante */
+}
+
+.achievements-title {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.achievements-list {
+  list-style: none; /* Aufraeumen: keine Standard-Liste, Karten unten */
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.achievement {
+  display: flex;
+  flex-wrap: wrap; /* desc bricht auf schmalen Screens um */
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  background: var(--bg-card);
+  border: 2px solid var(--kontur-soft);
+  border-radius: 10px;
+}
+
+.achievement-check {
+  min-width: 1.1em; /* ✓-Spalte: Ausrichtung bleibt stabil (statisch, keine Animation) */
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.achievement-name {
+  font-weight: 800;
+}
+
+.achievement-desc {
+  flex-basis: 100%; /* eigene Zeile unter Name + ✓ */
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* Freigeschaltet: Akzent wie .upgrade-card.owned (kontur + Hintergrund + Name) */
+.achievement.unlocked {
+  border-color: var(--accent-dunkel);
+  background: #1e3524;
+}
+
+.achievement.unlocked .achievement-name {
+  color: var(--accent);
+}
+
+/* Gesperrt: gedaempft — lesbar, aber zurueckgenommen (statisches opacity,
+   keine Animation) */
+.achievement.locked {
+  opacity: 0.6;
+}
+
+.achievement.locked .achievement-name {
+  color: var(--text-muted);
+}
+
+/* h) Toast-Container (Schritt 5.3 Struktur, 5.4 Grundgestaltung): fest
+   unten zentriert ueber den Inhalt gestapelt (Queue-Reihenfolge = neuester
+   zuerst => newest oben im Stapel). fixed => schiebt das Seitenlayout
+   nicht; leere Container (kein Toast) sind visuell neutral. */
+
+.toast-container {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 448px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 10;
+  pointer-events: none; /* Toasts sind reine Anzeige, keine Klicks noetig */
+}
+
+.toast {
+  padding: 10px 14px;
+  background: var(--bg-panel);
+  border: 3px solid var(--kontur-soft);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--kontur); /* comic-artige Kontur wie Buttons */
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* --- Animationen (Schritt 5.4) ------------------------------------------------
+   Harte Regel: nur transform/opacity (keine Layout-Properties wie
+   width/height/margin — kein Reflow-Trigger). Gelöst ueber Klassen, die
+   render.js setzt: .pulsed am grossen Blunt-Button (Klick-Puls), .pop an
+   Stat-Werten bei echter Aenderung, .toast-enter beim frischen Toast.
+   Der Restart bei Folge-Interaktionen laeuft ueber den Remove/Add-Reflow-
+   Trick in render.js (pulsieren), nicht ueber Timer. */
+
+@keyframes klick-puls {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+
+.click-area.pulsed {
+  animation: klick-puls 0.18s ease-out;
+}
+
+@keyframes stat-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* .stat-value ist Flex-Item einer .stat-Spalte -> transform wirkt. */
+.stat-value.pop {
+  animation: stat-pop 0.2s ease-out;
+}
+
+@keyframes toast-slide-in {
+  from { transform: translateY(-10px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* Slide-in nur fuer frisch hinzugekommene Toasts: render.js merkt sich pro
+   Queue-Eintrag, dass er schon eingeblendet wurde — ein Neuaufbau des
+   Stapels (z. B. beim Entfernen) laesst sichtbare Toasts NICHT erneut
+   einblenden. Ein fade-out vor dem Entfernen bleibt bewusst raus: die
+   Queue rendert synchron neu, Zwei-Phasen-Verschwunden wuerde den
+   bestehenden Timer-Mechanismus komplizieren (PLAN 5.4: slide-in reicht). */
+.toast.toast-enter {
+  animation: toast-slide-in 0.22s ease-out;
+}
+
+/* Barriere-Frei: prefers-reduced-motion schaltet ALLE obigen Keyframe-
+   Animationen ab. (Die :active-Zustaende ueberall oben sind sofortige
+   Zustands-Styles, keine keyframe-Animationen — davon unberuehrt.) */
+@media (prefers-reduced-motion: reduce) {
+  .click-area.pulsed,
+  .stat-value.pop,
+  .toast.toast-enter {
+    animation: none;
+  }
 }
 
 /* Sichtbarkeits-Utilitaet: Elemente mit .hidden sind ausgeblendet (z. B.

@@ -132,13 +132,17 @@ if (typeof document !== 'undefined') {
       updateUI(root, state);
     },
   });
-  updateUI(root, state);
 
   // Erfolgs-Check + Toasts beim Laden (Schritt 5.3): der erste
   // checkAchievements-Aufruf holt auch Freischaltungen ab, die schon
   // durch die Offline-Zeit verdient wurden (z. B. «Erste Million» via
-  // applyOffline). Reihenfolge-Entscheidung (deterministisch, bei JEDEM
-  // Laden gleich): Der Offline-Toast wird ZULETZT emittiert — die Queue ist
+  // applyOffline). Mini-Fix (Schritt 5.4): Das Block laeuft VOR dem ersten
+  // updateUI — Panel-Zaehler «Erfolge X/Y» und Freischalt-Toasts sind damit
+  // im SELBEN Bildstand aktuell (zuvor renderte updateUI zuerst und der
+  // Zaehler hinkte dem Toast einen Tick hinterher). zeigeToast braucht nur
+  // den von buildUI gesetzten Container — updateUI ist fuer die Toasts
+  // irrelevant. Reihenfolge-Entscheidung (deterministisch, bei JEDEM Laden
+  // gleich): Der Offline-Toast wird ZULETZT emittiert — die Queue ist
   // newest-first, dadurch steht er GANZ OBEN im Stapel: die
   // Willkommens-Erloes-Zusammenfassung ist die wichtigste Meldung bei der
   // Rückkehr, die Erfolgs-Toasts (aus derselben Offline-Zeit gelöst) stehen
@@ -148,6 +152,7 @@ if (typeof document !== 'undefined') {
   if (offlineText !== null) {
     zeigeToast(offlineText); // Differenz 0 -> offlineToastText null -> KEIN Toast
   }
+  updateUI(root, state);
 
   // Spielschleife (Schritt 1.5): Tick alle 250 ms. Die Produktion wird nach
   // VERGANGENER ZEIT berechnet (Differenz von Date.now(), nicht pro Frame
@@ -167,13 +172,19 @@ if (typeof document !== 'undefined') {
     // Zeit ueber den Cap hinaus ist bewusst nicht verguetet.
     const vergangenSekunden = Math.min(gemesseneSekunden, OFFLINE_CAP_SECONDS);
     update(state, vergangenSekunden);
-    updateUI(root, state);
-    // Erfolgs-Check im Tick (Schritt 5.3), NACH update(): neu freigeschaltete
-    // Erfolge werden als Toast(s) gemeldet (pro Erfolg einer — die Reihenfolge
-    // uebernimmt die newest-first-Queue von zeigeToast). Nichts neu -> [] ->
-    // kein Toast. Bewusst nicht in den Klick-/Kauf-Headern: der naechste Tick
-    // (<= 250 ms) hoert die State-Aenderung ohnehin auf.
+    // Mini-Fix (Schritt 5.4): Erfolgs-Check VOR updateUI (zuvor danach) —
+    // Panel-Zaehler «Erfolge X/Y» und Freischalt-Toast sind damit im SELBEN
+    // Tick aktuell; vorher lief updateUI zuerst und der Zaehler hinkte dem
+    // Toast einen Tick (<= 250 ms) hinterher (Tester-Beobachtung 5.3). Kein
+    // Doppel-Re-Render: pruefeErfolgeUndToaste ist ohne Neuschaltung ein
+    // billiges No-op ([]), updateUI laeuft pro Tick genau EINMAL.
+    // Erfolgs-Check im Tick (Schritt 5.3): neu freigeschaltete Erfolge werden
+    // als Toast(s) gemeldet (pro Erfolg einer — die Reihenfolge uebernimmt
+    // die newest-first-Queue von zeigeToast). Nichts neu -> [] -> kein
+    // Toast. Bewusst nicht in den Klick-/Kauf-Headern: der naechste Tick
+    // hoert die State-Aenderung ohnehin auf.
     pruefeErfolgeUndToaste();
+    updateUI(root, state);
   }, TICK_INTERVALL_MS);
 
   // Autosave (Schritt 2.3): alle 10 s sowie beim Verlassen/Verbergen der Seite

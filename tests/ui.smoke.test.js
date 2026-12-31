@@ -1,4 +1,4 @@
-// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3 und 5.3)
+// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3, 5.3 und 5.4)
 // mit minimalem Fake-DOM.
 // Bewusst ohne Abhängigkeiten (kein jsdom): nur die DOM-APIs, die render.js
 // tatsächlich benutzt (createElement/createTextNode, appendChild/append,
@@ -1296,4 +1296,166 @@ test('Tester: erfolgToastText-Fallback fuer unbekannte ids; offlineToastText neg
   );
   assert.equal(offlineToastText(100, 50), null, 'Differenz negativ -> null (kein Toast)');
   assert.equal(offlineToastText(0, 0), null, 'Differenz 0 -> null');
+});
+
+// --- Schritt 5.4: Animationen (Klassen-Toggles) + Stat-Pop -------------------------
+//
+// Die Animationen selbst sind CSS (styles.css: klick-puls / stat-pop /
+// toast-slide-in, nur transform/opacity, prefers-reduced-motion schaltet ab)
+// — hier geprueft wird der JS-Anteil: render.js setzt die Klassen
+// (.pulsed am Klick-Button, .pop an Stat-Werten nur bei echter Aenderung,
+// .toast-enter nur beim frischen Toast) und haelt die Handler-Vertraege.
+// Der Stub kann Animation-Restarts (Remove/Add-Reflow-Trick) nicht messen —
+// geprueft wird die Klassensetzung.
+
+// Klick-Puls: Klasse nach Klick gesetzt, onClick-Vertrag unveraendert
+// (genau ein Aufruf pro Klick), Grundklasse bleibt erhalten.
+test('Schritt 5.4: Klick-Puls — Klick auf #click-area setzt .pulsed, onClick-Vertrag unveraendert', () => {
+  const root = useFakeDom();
+  const clicks = [];
+  buildUI(root, { onClick: () => clicks.push(1), onBuy() {} });
+  const clickArea = root.querySelector('#click-area');
+
+  clickArea._listeners.click[0]();
+  assert.ok(
+    clickArea.className.split(/\s+/).includes('pulsed'),
+    '.pulsed nach Klick gesetzt (CSS: .click-area.pulsed -> klick-puls)',
+  );
+  assert.deepEqual(clicks, [1], 'onClick-Vertrag: genau ein Aufruf pro Klick');
+  assert.ok(
+    clickArea.className.split(/\s+/).includes('click-area'),
+    'Grundklasse bleibt erhalten (.click-area-Selektor matcht weiter)',
+  );
+
+  // Folge-Klicks: der Remove/Add-Reflow-Trick startet die Animation neu —
+  // die Klasse bleibt gesetzt, der Vertrag gilt weiterhin pro Klick.
+  clickArea._listeners.click[0]();
+  clickArea._listeners.click[0]();
+  assert.ok(clickArea.className.split(/\s+/).includes('pulsed'), '.pulsed bleibt nach Folge-Klicks');
+  assert.equal(clicks.length, 3, 'drei Klicks -> genau drei onClick-Aufrufe');
+});
+
+// Stat-Pop NUR bei echter Aenderung: gleicher Wert ueber mehrere updateUI
+// -> KEINE Klasse; Aenderung -> Klasse (und nur am geaenderten Wert). Die
+// Stat-Texte bleiben dabei unveraendert richtig (die bestehenden Text-Tests
+// duerfen nicht durch die Pop-Klasse brechen).
+test('Schritt 5.4: Stat-Pop nur bei echter Aenderung — gleicher Wert ueber mehrere updateUI: keine .pop-Klasse', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  const geld = root.querySelector('#stat-money');
+  const blunts = root.querySelector('#stat-blunts');
+  const rate = root.querySelector('#stat-rate');
+
+  const hatPop = (knoten) => knoten.className.split(/\s+/).includes('pop');
+
+  // Erster Aufruf nach buildUI: nur Aufnahme in die Merkliste, kein Pop.
+  updateUI(root, state);
+  assert.ok(!hatPop(geld) && !hatPop(blunts) && !hatPop(rate), 'erster Aufruf: kein Pop');
+
+  // Gleicher Wert ueber mehrere updateUI (Tick-Szenario): KEINE Pop-Klasse.
+  updateUI(root, state);
+  updateUI(root, state);
+  assert.ok(!hatPop(geld), 'gleicher Wert: kein Pop bei Geld');
+  assert.ok(!hatPop(blunts), 'gleicher Wert: kein Pop bei Blunts');
+  assert.ok(!hatPop(rate), 'gleicher Wert: kein Pop bei Rate');
+
+  // Echte Aenderung: NUR der geaenderte Wert pulst; Texte bleiben korrekt.
+  state.money = 5;
+  updateUI(root, state);
+  assert.ok(hatPop(geld), 'Geld-Aenderung 0 -> 5: .pop gesetzt');
+  assert.ok(
+    geld.className.split(/\s+/).includes('stat-value'),
+    'Grundklasse .stat-value bleibt erhalten',
+  );
+  assert.equal(geld.textContent, '5 $', 'Pop-Klasse laesst den Stat-Text unveraendert');
+  assert.ok(!hatPop(blunts), 'unveraenderter Wert: kein Pop bei Blunts');
+  assert.ok(!hatPop(rate), 'unveraenderter Wert: kein Pop bei Rate');
+
+  // Erneute echte Aenderung (neuer Wert): Klasse (wieder) gesetzt, Text korrekt.
+  state.money = 7;
+  updateUI(root, state);
+  assert.ok(hatPop(geld), 'zweite Geld-Aenderung 5 -> 7: .pop (Reflow-Restart im Browser)');
+  assert.equal(geld.textContent, '7 $');
+
+  // Blunts-Aenderung pulst ebenfalls — und rate bleibt bei 0 Produzenten
+  // konstant («0 Blunts/s»), also ohne Pop.
+  state.bluntsTotal = 10;
+  updateUI(root, state);
+  assert.ok(hatPop(blunts), 'bluntsTotal-Aenderung: .pop bei Blunts');
+  assert.equal(blunts.textContent, '10');
+  assert.ok(!hatPop(rate), 'rate unveraendert (keine Produzenten): kein Pop');
+});
+
+// buildUI-Isolation der gemerkten Stat-Werte (gemerkteStatTexte): ein Neubau
+// leert die Merkliste — der erste updateUI pulst nicht, auch nicht bei
+// abweichendem Wert (ohne Reset waere ein Pop-Sturm beim Neuaufbau).
+test('Schritt 5.4: buildUI-Isolation der Stat-Merkliste — Neubau nimmt frischen Wert auf, pulst nicht', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  updateUI(root, state); // Altaufbau merkt «0 $»
+
+  // Neubau auf demselben Root (Muster wie Prestige-/Toast-Isolation).
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const geld = root.querySelector('#stat-money');
+
+  // Der erste updateUI im Neuaufbau pulst NICHT — auch nicht bei Wert
+  // abweichend vom Altaufbau (0 -> 5 waere ohne Reset eine «Aenderung»).
+  state.money = 5;
+  updateUI(root, state);
+  assert.ok(
+    !geld.className.split(/\s+/).includes('pop'),
+    'Neubau: Aufnahme ohne Pop (Merkliste wurde von buildUI geleert)',
+  );
+
+  // Ab jetzt gilt die Merkliste wieder im Neuaufbau: gleicher Wert -> kein Pop.
+  updateUI(root, state);
+  assert.ok(!geld.className.split(/\s+/).includes('pop'), 'gleicher Wert nach Aufnahme: kein Pop');
+
+  // Echte Aenderung nach Neuaufbau -> Pop.
+  state.money = 6;
+  updateUI(root, state);
+  assert.ok(geld.className.split(/\s+/).includes('pop'), 'Aenderung nach Neuaufbau: .pop');
+  assert.equal(geld.textContent, '6 $');
+});
+
+// Toast-Slide-in: .toast-enter nur beim FRISCHEN Toast — ein Neuaufbau des
+// Stapels (neuer Toast oben drauf oder Entfernen) blendet sichtbare Alte
+// nicht erneut ein (der Eintrag merkt sich das einmalige Eingeblendet-Sein).
+test('Schritt 5.4: Toast-Slide-in-Klasse .toast-enter nur beim frischen Toast', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const container = root.querySelector('#toast-container');
+
+  mitFakeToastTimern((fake) => {
+    zeigeToast('erster');
+    assert.ok(
+      container.children[0].className.split(/\s+/).includes('toast-enter'),
+      'frischer Toast: .toast-enter gesetzt',
+    );
+
+    // Zweiter Toast: renderToasts baut neu (neues children-Array) — frisch
+    // lesen. Der NEUE hat .toast-enter, der alte NICHT mehr (kein
+    // erneutes Einblenden beim Stapel-Neuaufbau).
+    zeigeToast('zweiter');
+    const [neuer, alter] = container.children;
+    assert.equal(neuer.textContent, 'zweiter');
+    assert.equal(alter.textContent, 'erster');
+    assert.ok(neuer.className.split(/\s+/).includes('toast-enter'), 'neuester Toast: .toast-enter');
+    assert.ok(
+      !alter.className.split(/\s+/).includes('toast-enter'),
+      'alter Toast nach Neuaufbau: ohne .toast-enter',
+    );
+
+    // Aeltester verschwindet (Timer): der Rest blendet sich ebenfalls
+    // NICHT erneut ein.
+    assert.equal(fake.ausloesenAeltesten(), true, 'Timer fuer «erster»');
+    assert.equal(container.children.length, 1);
+    assert.equal(container.children[0].textContent, 'zweiter');
+    assert.ok(
+      !container.children[0].className.split(/\s+/).includes('toast-enter'),
+      'Rest nach Entfernen: kein erneutes Einblenden',
+    );
+  });
 });

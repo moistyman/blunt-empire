@@ -9,6 +9,9 @@
 // Schritt 5.3: zusaetzlich Toast-System (zeigeToast) + Erfolge-Panel; main.js
 // entscheidet WAS angezeigt wird (checkAchievements, Offline-Differenz) und
 // reicht fertigen Text oder ids hierher.
+// Schritt 5.4: Klassen-Toggles fuer die CSS-Animationen (styles.css, nur
+// transform/opacity): Klick-Puls (.pulsed), Stat-Pop (.pop) und Toast-
+// Slide-in (.toast-enter) — Mechanismus siehe «pulsieren» unten.
 
 import {
   PRODUCERS,
@@ -110,6 +113,54 @@ function naechsteRufSchwelle(reputation) {
   return (reputation + 1) ** 2 * PRESTIGE_DIVISOR;
 }
 
+// --- Klick-Puls + Stat-Pop (Schritt 5.4) ----------------------------------------
+//
+// Restart-Mechanismus fuer die CSS-Keyframe-Animationen (styles.css:
+// klick-puls / stat-pop — nur transform/opacity): Remove/Add-Reflow-Trick.
+// Klasse entfernen, Reflow erzwingen (offsetWidth lesen — im Browser
+// noetig, damit der Browser die Entfernung als Stilchange sieht; im
+// Test-Stub ist der Wert undefiniert, ein harmloses No-op), Klasse wieder
+// setzen. Dadurch startet die Animation auch bei schnellen Folge-Klicks
+// bzw. Folge-Aenderungen NEU — ohne animationend-Listener und ohne
+// zusaetzliche Timer (der bestehende Toast-Timer bleibt der einzige).
+// Der Klick-Handler-Vertrag (handlers.onClick) bleibt unveraendert:
+// pulsieren ist reine Darstellung.
+
+const PULS_KLASSE = 'pulsed'; // CSS: .click-area.pulsed (Klick-Puls)
+const POP_KLASSE = 'pop';     // CSS: .stat-value.pop (Stat-Pop)
+
+function pulsieren(node, klasse) {
+  // 1) Klasse entfernen …
+  node.className = node.className
+    .split(/\s+/)
+    .filter((teil) => teil && teil !== klasse)
+    .join(' ');
+  // 2) … Reflow erzwingen …
+  void node.offsetWidth;
+  // 3) … wieder setzen -> Animation startet neu.
+  node.className = [...node.className.split(/\s+/).filter(Boolean), klasse].join(' ');
+}
+
+// --- Stat-Pop-Merkliste (Schritt 5.4) --------------------------------------------
+//
+// updateUI merkt sich den letzten angezeigten Text je Stat-Wert-Knoten
+// (Modul-State, Muster wie prestigeBestaetigung/toastQueue): Knoten-id ->
+// angezeigter Text. Die Pop-Klasse wird NUR bei echter Aenderung dieses
+// Textes gesetzt — bleibt der Wert ueber mehrere Ticks gleich (z. B. rate
+// ohne Produzenten), pulst nichts. buildUI leert die Map (Isolation wie
+// prestigeBestaetigung/Toast-Queue): der erste updateUI nach einem Neubau
+// nimmt nur auf, pulst aber nicht.
+const gemerkteStatTexte = new Map();
+
+function setzeStatText(wertKnoten, text) {
+  const vorherigerText = gemerkteStatTexte.get(wertKnoten.id);
+  wertKnoten.textContent = text;
+  if (vorherigerText !== undefined && vorherigerText !== text) {
+    pulsieren(wertKnoten, POP_KLASSE);
+  }
+  gemerkteStatTexte.set(wertKnoten.id, text);
+}
+
 // --- Toast-System (Schritt 5.3) ------------------------------------------------
 //
 // Warteschlange (neuester zuerst) fuer Kurz-Meldungen, geteilt fuer
@@ -154,11 +205,17 @@ export function konfiguriereToastTimer(timer = {}) {
 // Spiegelt die Queue in den Container: kompletter Neuaufbau (vereinfacht und
 // stub-freundlich — der Fake-DOM kennt kein removeChild). DOM-Reihenfolge =
 // Queue-Reihenfolge = neuester zuerst.
+// Schritt 5.4: Der Slide-in (.toast-enter, styles.css) geht NUR frische
+// Toasts — jeder Eintrag merkt sich sein einmaliges Eingeblendet-Sein, damit
+// ein Neuaufbau des Stapels (z. B. beim Entfernen eines Toasts) bereits
+// sichtbare Toasts NICHT erneut einblenden laesst.
 function renderToasts() {
   if (!toastContainer) return;
   toastContainer.textContent = '';
   for (const eintrag of toastQueue) {
-    toastContainer.appendChild(el('div', 'toast', eintrag.text));
+    const knoten = el('div', eintrag.eingeblendet ? 'toast' : 'toast toast-enter', eintrag.text);
+    eintrag.eingeblendet = true;
+    toastContainer.appendChild(knoten);
   }
 }
 
@@ -173,7 +230,7 @@ function renderToasts() {
  */
 export function zeigeToast(text) {
   if (!toastContainer) return;
-  const eintrag = { text, timer: null };
+  const eintrag = { text, timer: null, eingeblendet: false };
   eintrag.timer = toastSetTimeoutFn(() => {
     const idx = toastQueue.indexOf(eintrag);
     if (idx !== -1) toastQueue.splice(idx, 1);
@@ -307,10 +364,12 @@ function upgradeCard(upgrade, handlers) {
  *      Toast-Warteschlange (zeigeToast); Einträge rendert zeigeToast selbst,
  *      nicht updateUI.
  *
- * Ein Neuaufbau setzt ZWEI Modul-Zustände zurück (Isolation): den
- * Prestige-Bestätigungsmodus und die Toast-Warteschlange (inkl. offener
- * Timer) — wie prestigeBestaetigung darf auch der Toast-Zustand keinen
- * Neubau überleben.
+ * Ein Neuaufbau setzt DREI Modul-Zustände zurück (Isolation): den
+ * Prestige-Bestätigungsmodus, die Toast-Warteschlange (inkl. offener
+ * Timer) und die Stat-Pop-Merkliste (gemerkteStatTexte, Schritt 5.4) — wie
+ * prestigeBestaetigung darf auch der Toast-Zustand keinen Neubau
+ * überleben; die Merkliste startet frisch (der erste updateUI nach einem
+ * Neubau nimmt nur auf, pulst nicht).
  *
  * @param {HTMLElement} root Container-Element (z. B. document.getElementById('app'))
  * @param {{ onClick: () => void, onBuy: (id: string) => void, onBuyUpgrade?: (id: string) => void, onPrestige?: () => void }} handlers
@@ -330,7 +389,14 @@ export function buildUI(root, handlers) {
   const clickArea = el('button', 'click-area', '🌿');
   clickArea.type = 'button';
   clickArea.id = 'click-area';
-  clickArea.addEventListener('click', () => handlers.onClick());
+  clickArea.addEventListener('click', () => {
+    // Klick-Puls (Schritt 5.4): reine CSS-Animation via Klasse (Remove/Add-
+    // Reflow-Start, siehe pulsieren) — VOR dem Handler, damit das Feedback
+    // unabhaengig vom Handler-Erfolg kommt. Der Vertrag von handlers.onClick
+    // bleibt unveraendert (gleiche Signatur, ein Aufruf pro Klick).
+    pulsieren(clickArea, PULS_KLASSE);
+    handlers.onClick();
+  });
   root.appendChild(clickArea);
 
   // c) Anzeige-Zeilen
@@ -385,6 +451,11 @@ export function buildUI(root, handlers) {
   // f) Prestige-Bereich «Neue Stadt» (Schritt 4.3). Ein Neuaufbau der UI
   //    setzt den Bestaetigungsmodus zurueck (frischer Spielstand der Ansicht).
   prestigeBestaetigung = RUHEZONE;
+
+  // Stat-Pop-Merkliste zuruecksetzen (Schritt 5.4, Isolation wie der
+  // Bestaetigungsmodus oben und die Toast-Queue unten): ein Neubau startet
+  // mit frischer Aufnahme — der erste updateUI pulst nicht.
+  gemerkteStatTexte.clear();
 
   // Toast-Reset (Schritt 5.3, Isolation wie prestigeBestaetigung): ein
   // Neubau verwirft die alte Warteschlange UND loescht deren offene
@@ -518,23 +589,31 @@ export function buildUI(root, handlers) {
  * Toasts (Schritt 5.3):
  *   - werden von hier NICHT gerendert — zeigeToast owns den
  *     #toast-container-Inhalt, damit der Tick offene Toasts nicht wegrendert.
+ * Stats (Schritt 5.4):
+ *   - die vier .stat-value-Knoten laufen durch setzeStatText: Text wie
+ *     bisher, PLUS Pop-Klasse (.pop, CSS-Animation stat-pop) nur bei
+ *     ECHTER Aenderung des angezeigten Textes gegen die gemerkteStatTexte-
+ *     Liste (Modul-State, von buildUI zurueckgesetzt) — derselbe Wert
+ *     ueber mehrere Ticks pulst nicht.
  *
  * @param {HTMLElement} root Container-Element (wie bei buildUI)
  * @param {object} state Spielzustand aus src/logic/state.js
  */
 export function updateUI(root, state) {
-  root.querySelector('#stat-money').textContent = formatNumber(state.money) + ' $';
+  // Stats (Schritt 5.4): Text wie bisher, aber ueber setzeStatText — die
+  // Pop-Klasse (.pop) kommt NUR bei echter Aenderung des angezeigten Textes.
+  setzeStatText(root.querySelector('#stat-money'), formatNumber(state.money) + ' $');
   // Kumulativer Zähler statt Reservoir: state.blunts wird jeden Tick auf 0
   // gesetzt (Auto-Verkauf) und würde flackern — Anzeige ist state.bluntsTotal.
-  root.querySelector('#stat-blunts').textContent = formatNumber(state.bluntsTotal);
-  root.querySelector('#stat-rate').textContent = formatNumber(bluntsPerSecond(state)) + ' Blunts/s';
+  setzeStatText(root.querySelector('#stat-blunts'), formatNumber(state.bluntsTotal));
+  setzeStatText(root.querySelector('#stat-rate'), formatNumber(bluntsPerSecond(state)) + ' Blunts/s');
   // Verkaufspreis (Schritt 4.3): der EFFETTIVE Preis ist salePrice(state) ×
   // prestigeMultiplier(state) — beide Funktionen aus src/logic/game.js (keine
   // UI-Formel). salePrice allein waere nur der Sorten-Preis; der Prestige-
   // Bonus (+10 %/Punkt) kommt aus prestigeMultiplier. Bei reputation 0 ist der
   // Multiplikator 1 -> Anzeige unverändert zu Schritt 3.3.
   const effektiverPreis = salePrice(state) * prestigeMultiplier(state);
-  root.querySelector('#stat-sale-price').textContent = formatNumber(effektiverPreis) + ' $/Blunt';
+  setzeStatText(root.querySelector('#stat-sale-price'), formatNumber(effektiverPreis) + ' $/Blunt');
 
   // Hinweis auf den Ruf-Bonus in der Verkaufspreis-Zeile — nur bei Ruf > 0
   // sichtbar (sonst .hidden). Gleicher Prozentwert wie die Ruf-Anzeige unten.
