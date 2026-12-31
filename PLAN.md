@@ -60,3 +60,43 @@ Geld kauft die ersten zwei Produzenten (Kumpel am Tisch, Drehmaschine), alles si
 
 ### Nach Meilenstein 1 (kein Schritt)
 - Reviewer prüft Meilenstein 1 gegen SPIEL.md → dann Stopp für Benutzertest.
+- ERLEDIGT: Review «bestanden mit Anmerkungen», Befund 1 in Schritt 1.7 behoben.
+
+## Meilenstein 2: Alle Produzenten, Speichern, Offline-Ertrag
+
+Die übrigen drei Produzenten (Growbox, Gewächshaus, Blunt-Fabrik), Autosave alle 10 s in
+localStorage, beim Laden Offline-Ertrag bis max. 8 h.
+
+### Schritte
+
+- [ ] **2.1 Alle fünf Produzenten in der Konfiguration**
+  - Dateien: `src/logic/config.js` (ggf. `tests/ui.smoke.test.js` anpassen)
+  - Ziel: Drei neue Einträge: Growbox (1400 $, 9/s), Gewächshaus (16000 $, 60/s),
+    Blunt-Fabrik (200000 $, 500/s) — Werte exakt aus SPIEL.md. Logik/UI leiten alles aus
+    `PRODUCERS` ab (keine Hardcodierungen in game.js/render.js).
+  - Test: Config-Import zeigt 5 Produzenten; `node --test` grün; UI-Stub zeigt 5 Karten.
+
+- [ ] **2.2 Save-/Load-Logik (rein, ohne DOM)**
+  - Dateien: `src/logic/save.js`, `tests/save.test.js`
+  - Ziel: `SAVE_VERSION`, `serialize(state)` (JSON inkl. Zeitstempel), `deserialize(json)`
+    (validiert; korrupt/falsche Version → `initialState()`), `applyOffline(state, sekunden)`
+    mit Cap 8 h (28800 s): Produktion zu aktuellem bps, Auto-Verkauf zu SELL_PRICE_BASE,
+    zählt auf bluntsTotal. Kein localStorage in src/logic — reine Funktionen.
+  - Test: `node --test` — Serialisierungsrunde, Korruption, Version mismatch, Cap 8 h,
+    negative/NaN-Zeiten.
+
+- [ ] **2.3 Browser-Anbindung: Autosave + Offline beim Laden**
+  - Dateien: `src/main.js` (Storage-Glue; DOM/localStorage nur hier und in src/ui)
+  - Ziel: Save alle 10 s in localStorage + beim `pagehide`; beim Start: Save laden →
+    deserialize → vergangene Zeit ermitteln → `applyOffline` → Tick starten.
+    Node-Zweig (Smoke) läuft weiterhin ohne Fehler und ohne Storage.
+  - Test: Statisch geprüft (Tester); Browser-Manualtest gehört dem Benutzer.
+
+- [ ] **2.4 Tests grün + Meilenstein-Check**
+  - Dateien: `tests/*.test.js`
+  - Ziel: `node --test` vollständig grün, Meilenstein 2 komplett (5 Produzenten kaufbar,
+    Speichern/Load, Offline-Cap), PLAN.md abgehakt.
+  - Test: `node --test` + Browser-Test.
+
+### Nach Meilenstein 2 (kein Schritt)
+- Reviewer prüft Meilenstein 2 gegen SPIEL.md → dann Stopp für Benutzertest.
