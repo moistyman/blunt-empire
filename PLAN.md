@@ -98,7 +98,7 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
     Speichern/Load, Offline-Cap), PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
-- [ ] **2.5 Review-Nacharbeit: Tick-Delta deckeln (8 h)**
+- [x] **2.5 Review-Nacharbeit: Tick-Delta deckeln (8 h)**
   - Datei: `src/main.js`
   - Ziel: Vergangene Sekunden pro Tick werden vor `update()` auf `OFFLINE_CAP_SECONDS`
     (aus config) gedeckelt — ein eingefrorener Tab darf nicht mehr einbringen als der
