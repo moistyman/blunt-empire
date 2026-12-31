@@ -10,6 +10,7 @@
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
 import { formatNumber } from './logic/format.js';
+import { OFFLINE_CAP_SECONDS } from './logic/config.js';
 import { serialize, deserialize, applyOffline } from './logic/save.js';
 import { buildUI, updateUI } from './ui/render.js';
 
@@ -102,8 +103,14 @@ if (typeof document !== 'undefined') {
   let letzterTick = Date.now(); // bewusst ERST nach dem Laden/Offline-Verrechnen
   setInterval(() => {
     const jetzt = Date.now();
-    const vergangenSekunden = (jetzt - letzterTick) / 1000;
+    const gemesseneSekunden = (jetzt - letzterTick) / 1000;
     letzterTick = jetzt;
+    // Review-Befund M2/F1 (Schritt 2.5): Tick-Delta VOR update() auf
+    // OFFLINE_CAP_SECONDS deckeln, damit das Tick-Catch-up konsistent zum
+    // Offline-Cap beim Laden (applyOffline) ist — ein eingefrorener
+    // Tab/Hintergrund darf nicht mehr einbringen als 8 h Offline. Verlorene
+    // Zeit ueber den Cap hinaus ist bewusst nicht verguetet.
+    const vergangenSekunden = Math.min(gemesseneSekunden, OFFLINE_CAP_SECONDS);
     update(state, vergangenSekunden);
     updateUI(root, state);
   }, TICK_INTERVALL_MS);
