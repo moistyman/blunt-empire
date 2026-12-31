@@ -8,7 +8,7 @@
 //   Storage, kein Tick.
 
 import { initialState } from './logic/state.js';
-import { click, buy, update, producerPrice, bluntsPerSecond, buyUpgrade, clickPower, salePrice } from './logic/game.js';
+import { click, buy, update, producerPrice, bluntsPerSecond, buyUpgrade, clickPower, salePrice, prestige, canPrestige, prestigeGain, prestigeMultiplier } from './logic/game.js';
 import { formatNumber } from './logic/format.js';
 import { OFFLINE_CAP_SECONDS } from './logic/config.js';
 import { serialize, deserialize, applyOffline } from './logic/save.js';
@@ -102,6 +102,17 @@ if (typeof document !== 'undefined') {
       } catch (fehler) {
         console.warn('Blunt Empire: Upgrade-Kauf abgelehnt (unbekannte id?):', id, fehler);
       }
+      updateUI(root, state);
+    },
+    // Schritt 4.4: Prestige «Neue Stadt» verdrahten. Die zweistufige
+    // Bestaetigung sitzt in render.js (buildUI) — onPrestige feuert erst nach
+    // der zweiten Bestaetigung. Kein try/catch (anders als bei onBuyUpgrade,
+    // dort wirft buyUpgrade bei unbekannter id): prestige() hat keine ids als
+    // Argumente und wirft bewusst nicht — der False-Fall (Gewinn < 1, via UI
+    // ohnehin nicht erreichbar: Button dort disabled) ist ein Still-Verzicht
+    // ohne State-Mutation, updateUI ist dann ein harmloses Re-Render.
+    onPrestige: () => {
+      prestige(state);
       updateUI(root, state);
     },
   });
@@ -273,6 +284,52 @@ if (typeof document !== 'undefined') {
   } catch (fehler) {
     console.log('buyUpgrade("gibtEsNicht") wirft Error (wie erwartet):', fehler.message);
   }
+
+  // 11) Prestige «Neue Stadt» (Schritt 4.4, gleiche Logik wie der
+  //     Browser-Handler onPrestige: prestige(state) + UI-Update)
+  console.log('--- Prestige (Schritt 4.4) ---');
+  const prestigeState = initialState();
+  // lifetimeMoney cheat-artig setzen (Simulation verdientes Geld): ein normaler
+  // Spielverlauf bringt diese Summe mit der Zeit ueber Auto-Verkaeufe zustande;
+  // hier direkt gesetzt, um die Ruf-Formel (floor(sqrt(4M / 1M)) = 2) zu zeigen.
+  prestigeState.lifetimeMoney = 4_000_000;
+  prestigeState.money = 5000;
+  prestigeState.producerCounts.kumpel = 5;
+  prestigeState.producerCounts.maschine = 2;
+  prestigeState.ownedUpgrades = ['papers', 'blauerSamt']; // salePrice 2, clickPower 2
+
+  console.log('Vorher: lifetimeMoney =', formatNumber(prestigeState.lifetimeMoney),
+    ', reputation =', prestigeState.reputation,
+    ', canPrestige =', canPrestige(prestigeState),
+    ', prestigeGain =', prestigeGain(prestigeState), '(4M -> floor(sqrt(4)) = 2 bei Ruf 0)');
+
+  click(prestigeState); // Reservoir fuellen + bluntsTotal zaehlen (fuer den Reset-Vergleich)
+  const prestigeErfolg = prestige(prestigeState);
+  console.log('prestige():', prestigeErfolg,
+    '-> reputation =', prestigeState.reputation,
+    ', money =', prestigeState.money,
+    ', producerCounts =', JSON.stringify(prestigeState.producerCounts),
+    ', ownedUpgrades =', JSON.stringify(prestigeState.ownedUpgrades));
+  console.log('  bleibt erhalten: lifetimeMoney =', formatNumber(prestigeState.lifetimeMoney),
+    ', bluntsTotal =', prestigeState.bluntsTotal, ', Reservoir =', prestigeState.blunts);
+
+  // Wirkung des Rufs: Klick fuellt das Reservoir (clickPower zurueck auf 1,
+  // weil die Upgrades mit dem Prestige weg sind), update() verkauft zum
+  // EFFETTIVEN Preis salePrice (1) x prestigeMultiplier (1 + 0.1 x 2 = 1.2).
+  click(prestigeState);
+  console.log('prestigeMultiplier bei Ruf 2:', prestigeMultiplier(prestigeState), '(+10 % je Rufpunkt)');
+  update(prestigeState, 1);
+  console.log('Nach Klick + update(1 s) mit Ruf 2: money =', prestigeState.money,
+    '(1 Blunt x 1 $ x 1.2 = 1.2 $; ohne Prestige waere es 1 $)');
+
+  // Danach: lifetimeMoney 4M (+1.2 Erloes) bei Ruf 2 -> Gesamt-Ruf weiterhin 2,
+  // Gewinn 0 -> canPrestige false und prestige() verweigert OHNE Mutation.
+  const vorPrestige2 = JSON.stringify(prestigeState);
+  console.log('Danach: canPrestige =', canPrestige(prestigeState),
+    ', prestigeGain =', prestigeGain(prestigeState), '(4M bei Ruf 2 -> Gesamt-Ruf 2, Gewinn 0)');
+  const prestigeNochmal = prestige(prestigeState);
+  console.log('prestige() nochmal:', prestigeNochmal, '-> State unveraendert:',
+    JSON.stringify(prestigeState) === vorPrestige2);
 
   console.log('--- Smoke-Test vorbei ---');
 }
