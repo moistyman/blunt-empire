@@ -1,66 +1,87 @@
 // Einstiegspunkt (ES-Module, ohne Build-Tools).
-// Ab Schritt 1.5 bekommt dieses File DOM-Code (Klick-Events, Tick-Schleife) —
-// Zugriff auf Anzeige/Umgebung gehört NUR hier bzw. in src/render, niemals in src/logic.
-// Bis dahin: Smoke-Test der reinen Logik, lauffähig mit `node src/main.js`.
+// DOM-Zugriff nur hier und in src/ui/render.js — src/logic bleibt DOM-frei.
+// - Browser (index.html): UI aufbauen und mit der Logik verdrahten.
+//   Kein Tick hier (Spielschleife kommt in Schritt 1.5), kein Speichern.
+// - Node (node src/main.js): Smoke-Test der reinen Logik, kein DOM.
 
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
 import { formatNumber } from './logic/format.js';
+import { buildUI, updateUI } from './ui/render.js';
 
-console.log('--- Smoke-Test Schritt 1.2 (Logik, ohne UI) ---');
+if (typeof document !== 'undefined') {
+  // --- Browser-Zweig ---
+  const state = initialState();
+  const root = document.getElementById('app');
 
-// 1) Frischer Zustand
-const state = initialState();
-console.log('Startzustand:', state);
+  buildUI(root, {
+    onClick: () => {
+      click(state);
+      updateUI(root, state);
+    },
+    onBuy: (id) => {
+      buy(state, id);
+      updateUI(root, state);
+    },
+  });
+  updateUI(root, state);
+} else {
+  // --- Node-Zweig: Smoke-Test der Logik, lauffaehig mit `node src/main.js` ---
+  console.log('--- Smoke-Test Schritt 1.2 (Logik, ohne UI) ---');
 
-// 2) Klicken füllt das Reservoir
-click(state);
-click(state);
-click(state);
-console.log('Nach 3 Klicks: blunts =', state.blunts, '(money unverändert:', state.money + ')');
+  // 1) Frischer Zustand
+  const state = initialState();
+  console.log('Startzustand:', state);
 
-// 3) 10 s vergehen: keine Produzenten → keine Produktion, aber Reservoir wird verkauft
-update(state, 10);
-console.log('Nach update(10 s): blunts =', state.blunts, ', money =', state.money, '(3 Blunts à 1 $ verkauft)');
+  // 2) Klicken fuellt das Reservoir
+  click(state);
+  click(state);
+  click(state);
+  console.log('Nach 3 Klicks: blunts =', state.blunts, '(money unveraendert:', state.money + ')');
 
-// 4) Kaufversuch mit zu wenig Geld: false, State unverändert
-const vorKauf = JSON.parse(JSON.stringify(state));
-const erfolg = buy(state, 'kumpel');
-console.log('buy("kumpel") bei', state.money, '$ (Preis', producerPrice(state, 'kumpel'), '):', erfolg);
-console.log('State unverändert bei Misserfolg:', JSON.stringify(state) === JSON.stringify(vorKauf));
+  // 3) 10 s vergehen: keine Produzenten -> keine Produktion, aber Reservoir wird verkauft
+  update(state, 10);
+  console.log('Nach update(10 s): blunts =', state.blunts, ', money =', state.money, '(3 Blunts a 1 $ verkauft)');
 
-// 5) Etwas klicken und warten, dann Kaufen gelingen
-for (let i = 0; i < 10; i++) click(state);
-update(state, 60); // 10 gedrehte Blunts → +10 $
-console.log('Nach 10 Klicks + update(60 s): money =', state.money);
+  // 4) Kaufversuch mit zu wenig Geld: false, State unveraendert
+  const vorKauf = JSON.parse(JSON.stringify(state));
+  const erfolg = buy(state, 'kumpel');
+  console.log('buy("kumpel") bei', state.money, '$ (Preis', producerPrice(state, 'kumpel'), '):', erfolg);
+  console.log('State unveraendert bei Misserfolg:', JSON.stringify(state) === JSON.stringify(vorKauf));
 
-const erfolg2 = buy(state, 'kumpel'); // 10 $ → Preis 10 $, knapp bezahlt
-console.log('buy("kumpel"):', erfolg2, '→ money =', state.money, ', Anzahl kumpel =', state.producerCounts.kumpel);
-console.log('Neuer Preis kumpel (10 * 1.15):', producerPrice(state, 'kumpel'));
-console.log('Neuer Preis maschine:', producerPrice(state, 'maschine'));
+  // 5) Etwas klicken und warten, dann Kaufen gelingen
+  for (let i = 0; i < 10; i++) click(state);
+  update(state, 60); // 10 gedrehte Blunts -> +10 $
+  console.log('Nach 10 Klicks + update(60 s): money =', state.money);
 
-// 6) Produktion über Zeit: 1 Kumpel = 0.1 Blunts/s → nach 30 s + 3 $
-update(state, 30);
-console.log('Nach update(30 s) mit 1 Kumpel: money =', state.money, ', blunts =', state.blunts);
-console.log('bluntsPerSecond:', bluntsPerSecond(state));
+  const erfolg2 = buy(state, 'kumpel'); // 10 $ -> Preis 10 $, knapp bezahlt
+  console.log('buy("kumpel"):', erfolg2, '-> money =', state.money, ', Anzahl kumpel =', state.producerCounts.kumpel);
+  console.log('Neuer Preis kumpel (10 * 1.15):', producerPrice(state, 'kumpel'));
+  console.log('Neuer Preis maschine:', producerPrice(state, 'maschine'));
 
-// 7) Bruchteil-Sekunden funktioniert (kein Rundung in der Logik)
-update(state, 0.25);
-console.log('Nach update(0.25 s): money =', state.money, '(exakt:', state.money + ')');
+  // 6) Produktion ueber Zeit: 1 Kumpel = 0.1 Blunts/s -> nach 30 s + 3 $
+  update(state, 30);
+  console.log('Nach update(30 s) mit 1 Kumpel: money =', state.money, ', blunts =', state.blunts);
+  console.log('bluntsPerSecond:', bluntsPerSecond(state));
 
-console.log('Endzustand:', state);
+  // 7) Bruchteil-Sekunden funktioniert (kein Rundung in der Logik)
+  update(state, 0.25);
+  console.log('Nach update(0.25 s): money =', state.money, '(exakt:', state.money + ')');
 
-// 8) Zahlenformat (Schritt 1.3): Kurzformat ab 1000, darunter normal
-console.log('--- Zahlenformat (Schritt 1.3) ---');
-console.log('formatNumber(950)   =', formatNumber(950));    // "950"
-console.log('formatNumber(12.5)  =', formatNumber(12.5));   // "12.5"
-console.log('formatNumber(0.5)   =', formatNumber(0.5));    // "0.5"
-console.log('formatNumber(1234)  =', formatNumber(1234));   // "1.2K"
-console.log('formatNumber(9999)  =', formatNumber(9999));   // "10K"
-console.log('formatNumber(3.4e6) =', formatNumber(3.4e6));  // "3.4M"
-console.log('formatNumber(5.6e9) =', formatNumber(5.6e9));  // "5.6B"
-console.log('formatNumber(1e12)  =', formatNumber(1e12));   // "1T"
-console.log('formatNumber(1e15)  =', formatNumber(1e15));   // "1Qa"
-console.log('formatNumber(-1234) =', formatNumber(-1234));  // "-1.2K" (kein Crash)
+  console.log('Endzustand:', state);
 
-console.log('--- Smoke-Test vorbei ---');
+  // 8) Zahlenformat (Schritt 1.3): Kurzformat ab 1000, darunter normal
+  console.log('--- Zahlenformat (Schritt 1.3) ---');
+  console.log('formatNumber(950)   =', formatNumber(950));    // "950"
+  console.log('formatNumber(12.5)  =', formatNumber(12.5));   // "12.5"
+  console.log('formatNumber(0.5)   =', formatNumber(0.5));    // "0.5"
+  console.log('formatNumber(1234)  =', formatNumber(1234));   // "1.2K"
+  console.log('formatNumber(9999)  =', formatNumber(9999));   // "10K"
+  console.log('formatNumber(3.4e6) =', formatNumber(3.4e6));  // "3.4M"
+  console.log('formatNumber(5.6e9) =', formatNumber(5.6e9));  // "5.6B"
+  console.log('formatNumber(1e12)  =', formatNumber(1e12));   // "1T"
+  console.log('formatNumber(1e15)  =', formatNumber(1e15));   // "1Qa"
+  console.log('formatNumber(-1234) =', formatNumber(-1234));  // "-1.2K" (kein Crash)
+
+  console.log('--- Smoke-Test vorbei ---');
+}

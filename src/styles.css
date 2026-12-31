@@ -1,3 +1,6 @@
+/* Blunt Empire — Mobile-first, dunkles Comic-Theme.
+   Keine Animationen/Übergänge (kommen erst in Meilenstein 5). */
+
 /* Minimal-Reset */
 *,
 *::before,
@@ -9,7 +12,21 @@
   margin: 0;
 }
 
-/* Dunkle, freundliche Basisseite — spätere Schritte bauen hierauf auf */
+/* Farb-Variablen: dunkelgruene Basis, gruer Accent, comic-artige Konturen */
+:root {
+  --bg-deep: #0d1512;
+  --bg-panel: #1c2a23;
+  --bg-card: #223529;
+  --kontur: #0b120e;
+  --kontur-soft: #35543f;
+  --text: #e8f0ec;
+  --text-muted: #9db3a6;
+  --accent: #8fd14f;
+  --accent-dunkel: #5f9b2f;
+  --disabled-bg: #39443d;
+  --disabled-text: #7f8b83;
+}
+
 html {
   min-height: 100%;
 }
@@ -18,6 +35,154 @@ body {
   min-height: 100vh;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   background: linear-gradient(160deg, #16211c 0%, #0d1512 100%);
-  color: #e8f0ec;
+  color: var(--text);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Alles in einer schmalen, zentrierten Spalte */
+#app {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 16px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* a) Kopfbereich */
+.app-header {
+  text-align: center;
+}
+
+.app-title {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+  text-shadow: 2px 2px 0 var(--kontur);
+}
+
+/* b) Grosser quadratischer Klick-Bereich, zentriert */
+.click-area {
+  display: block;
+  margin: 8px auto;
+  width: min(64vw, 220px);
+  aspect-ratio: 1 / 1;
+  font-size: clamp(64px, 22vw, 110px);
+  line-height: 1;
+  border: 4px solid var(--kontur);
+  border-radius: 24px;
+  background: radial-gradient(circle at 35% 30%, #2c4636 0%, #1c2a23 70%);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 6px 0 var(--kontur);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* kein Double-Tap-Zoom auf dem Handy */
+}
+
+.click-area:active {
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 var(--kontur);
+}
+
+.click-area:focus-visible,
+.buy-button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* c) Anzeige-Zeilen */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.stat {
+  flex: 1 1 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  background: var(--bg-panel);
+  border: 3px solid var(--kontur-soft);
+  border-radius: 12px;
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+/* d) Produzenten-Liste: Cards, umbrechend (auf Handy 1 Spalte) */
+.producers-title {
+  font-size: 1.1rem;
+  font-weight: 800;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+}
+
+.producers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.producer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: var(--bg-card);
+  border: 3px solid var(--kontur-soft);
+  border-radius: 14px;
+}
+
+.producer-name {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.producer-meta {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* Kauf-Button: grosser Touch-Target (>= 44px), sichtbar grau wenn disabled */
+.buy-button {
+  min-height: 48px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  border: 3px solid var(--kontur);
+  border-radius: 12px;
+  background: var(--accent);
+  color: #14210f;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.buy-button:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.buy-button:disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  border-color: #2a332d;
+  cursor: not-allowed;
 }
