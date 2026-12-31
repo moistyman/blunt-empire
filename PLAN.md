@@ -98,5 +98,18 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
     Speichern/Load, Offline-Cap), PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
+- [ ] **2.5 Review-Nacharbeit: Tick-Delta deckeln (8 h)**
+  - Datei: `src/main.js`
+  - Ziel: Vergangene Sekunden pro Tick werden vor `update()` auf `OFFLINE_CAP_SECONDS`
+    (aus config) gedeckelt — ein eingefrorener Tab darf nicht mehr einbringen als der
+    Offline-Cap beim Neuladen. Entscheidung im Kommentar dokumentieren.
+  - Test: `node --test` grün; statische Verifikation; Browser-Manualtest gehört dem Benutzer.
+
+### Backlog (Review Meilenstein 2, kosmetisch — für später)
+- F2: Korruptes `savedAt` verwirrt ansonsten rettbaren State (`save.js:95-97`)
+- F3: Multi-Tab: letzter Save gewinnt (LWW) — für M2 akzeptabel, später prüfen
+- F4: Keine Migrationsstrategie für Save-Versionen (vor M3 nötig)
+- F5: Glue-Redundanzen in `main.js` (savedAt-Parsing, Listener)
+
 ### Nach Meilenstein 2 (kein Schritt)
 - Reviewer prüft Meilenstein 2 gegen SPIEL.md → dann Stopp für Benutzertest.
