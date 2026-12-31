@@ -339,7 +339,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     [] + Manipulation (unbekannte ids/Duplikate).
   - Test: `node --test` grün.
 
-- [ ] **5.3 Toast-System + Erfolge-UI + Offline-Toast**
+- [x] **5.3 Toast-System + Erfolge-UI + Offline-Toast**
   - Dateien: `src/ui/render.js`, `src/styles.css`, `src/main.js`, `tests/ui.smoke.test.js`
   - Ziel: Toast-Komponente (Warteschlange, Auto-Verschwinden) in render.js;
     Erfolge-Panel («Erfolge X/10», Liste mit ✓/gesperrt, Namen/Beschreibungen aus
@@ -353,6 +353,9 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
   - Ziel: CSS-Keyframes (Klick-Puls, Stat-Pop, Toast slide-in/fade); nur
     transform/opacity; `prefers-reduced-motion`-Fallback; «keine Animationen»-
     Kommentare aktualisieren; keine Logik-Änderung.
+  - Mini-Fix (Tester-Beobachtung 5.3): Panel-Zähler «Erfolge X/10» hinkt dem
+    Freischalt-Toast einen Tick (≤ 250 ms) hinterher — checkAchievements und
+    updateUI so anordnen, dass Zähler und Toast im selben Tick synchron sind.
   - Test: statisch geprüft (Tester); Browser-Manualtest gehört dem Benutzer.
 
 - [ ] **5.5 Save-/Logik-Robustheit + Cleanup**
