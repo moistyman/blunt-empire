@@ -1,7 +1,8 @@
 // Reine Spiel-Logik von Blunt Empire — nur Logik, kein Zugriff auf Anzeige oder Umgebung.
 //
 // Zustands-Vertrag (siehe state.js):
-// state = { money, blunts, bluntsTotal, ownedUpgrades, producerCounts }.
+// state = { money, blunts, bluntsTotal, ownedUpgrades, producerCounts,
+//           lifetimeMoney, reputation }.
 // Alle Funktionen mutieren state bewusst und sind damit testbar (z. B. mit node --test).
 // Keine Rundung in der Logik — Formatierung ist Sache von Schritt 1.3.
 //
@@ -15,6 +16,17 @@
 //     jeweiligen Produzenten (max. ×8), angewendet in bluntsPerSecond().
 // Besessene Upgrades liegen als ids in state.ownedUpgrades (Klick-Upgrades
 // UND Sorten in einem Array).
+//
+// Prestige-Semantik (Schritt 4.1, Design-Entscheidungen aus PLAN.md,
+// SPIEL.md:24-27):
+//   - Einnahmen-Bonus: effektiver Verkaufspreis = salePrice(state) ×
+//     prestigeMultiplier(state), mit prestigeMultiplier = 1 + PRESTIGE_BONUS ×
+//     reputation. salePrice() bleibt der ROHE Preis (nur Sorten) — Prestige
+//     wirkt ausschließlich über prestigeMultiplier auf den Erlös in update()
+//     (die UI zeigt später das Produkt; hier nicht mischen). Ohne Prestige
+//     (reputation 0) ist der Multiplikator 1 → Verhalten unverändert.
+//   - lifetimeMoney: Summe aller Einnahmen aus Auto-Verkauf, wächst nur in
+//     update() (damit auch in applyOffline), wird nie zurückgesetzt.
 
 import {
   CLICK_POWER,
@@ -24,6 +36,8 @@ import {
   CLICK_UPGRADES,
   PRODUCER_MILESTONES,
   SORTEN,
+  PRESTIGE_DIVISOR,
+  PRESTIGE_BONUS,
 } from './config.js';
 
 function findProducer(id) {
@@ -57,14 +71,18 @@ export function clickPower(state) {
 }
 
 /**
- * Verkaufspreis pro Blunt: SELL_PRICE_BASE × 2^(Anzahl besessener Sorten).
- * Multiplikator-Semantik (Schritt 3.1): jede besessene Sorte aus
+ * Verkaufspreis pro Blunt (ROHER Preis): SELL_PRICE_BASE × 2^(Anzahl besessener
+ * Sorten). Multiplikator-Semantik (Schritt 3.1): jede besessene Sorte aus
  * config.SORTEN verdoppelt den Preis (1 $ → max. 16 $). Klick-Upgrades
  * wirken HIER NICHT — sie erhöhen die Klickstärke (clickPower).
  * Der Auto-Verkauf in update() (und damit applyOffline) verkauft zum
  * aktuellen salePrice(state); ohne Sorten unverändert SELL_PRICE_BASE.
+ * Prestige mischt sich HIER NICHT hinein (Schritt 4.1): der effektive
+ * Verkaufspreis ist salePrice(state) × prestigeMultiplier(state) — Prestige
+ * wirkt ausschließlich über den Multiplikator auf den Erlös in update().
+ * Die UI zeigt später das Produkt beider (Schritt 4.3).
  * @param {object} state Spielzustand
- * @returns {number} Verkaufspreis in $ pro Blunt
+ * @returns {number} roher Verkaufspreis in $ pro Blunt (ohne Prestige-Bonus)
  */
 export function salePrice(state) {
   const besessen = SORTEN.filter((s) => state.ownedUpgrades.includes(s.id)).length;
@@ -207,6 +225,16 @@ export function hasUpgrade(state, id) {
  * auf state.bluntsTotal (Klicks zählt click() selbst). Das Reservoir-Verhalten
  * (Verkauf + Leeren) bleibt unverändert.
  *
+ * Prestige (Schritt 4.1, Schritt 4.2 ändert dies nicht):
+ *   - Effektiver Verkaufspreis = salePrice(state) × prestigeMultiplier(state)
+ *     (+10 % Einnahmen je Rufpunkt, SPIEL.md). Ohne Prestige (reputation 0)
+ *     ist der Multiplikator 1 → Verhalten identisch zu vorher.
+ *   - Der Erlös (gedrehte Blunts × effektiver Preis) wächst zusätzlich auf
+ *     state.lifetimeMoney — Summe ALLER Einnahmen aus Auto-Verkauf, Basis für
+ *     die Ruf-Formel (prestigeGain), wird nie zurückgesetzt. Käufe ändern
+ *     lifetimeMoney NICHT (state.money sinkt beim Kaufen, aber die
+ *     Einnahmesumme bleibt).
+ *
  * @param {object} state Spielzustand (wird mutiert)
  * @param {number} seconds vergangene Zeit in Sekunden
  */
@@ -218,6 +246,90 @@ export function update(state, seconds) {
   state.blunts += produziert;
   state.bluntsTotal += produziert;
   const verkauft = state.blunts; // komplettes Reservoir wird sofort verkauft
-  state.money += verkauft * salePrice(state);
+  const effektiverPreis = salePrice(state) * prestigeMultiplier(state);
+  const erloes = verkauft * effektiverPreis;
+  state.money += erloes;
+  state.lifetimeMoney += erloes; // Einnahmen-Basis für Prestige (nie zurückgesetzt)
   state.blunts = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Prestige «Neue Stadt» (Schritt 4.1, SPIEL.md:24-27, PLAN.md M4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Einnahmen-Multiplikator durch Prestige-Ruf: 1 + PRESTIGE_BONUS × reputation.
+ * SPIEL.md: «Jeder Rufpunkt gibt dauerhaft +10 % Einnahmen» — jeder Punkt in
+ * state.reputation ergibt +0.1 (PRESTIGE_BONUS). Wirkt auf den ERLÖS des
+ * Auto-Verkaufs in update() (effektiver Verkaufspreis = salePrice × dieser
+ * Multiplikator), nicht auf salePrice() selbst. Ohne Ruf: Multiplikator 1.
+ * @param {object} state Spielzustand
+ * @returns {number} Multiplikator (1 bei reputation 0, z. B. 1.3 bei Ruf 3)
+ */
+export function prestigeMultiplier(state) {
+  return 1 + PRESTIGE_BONUS * state.reputation;
+}
+
+/**
+ * Prestige-Gewinn: wie viele Rufpunkte ein Prestige JETZT bringt.
+ * Formel (SPIEL.md): Gesamt-Ruf = floor(sqrt(lifetimeMoney /
+ * PRESTIGE_DIVISOR)); Gewinn = Gesamt-Ruf − bereits besessener Ruf
+ * (state.reputation), nie negativ (Math.max(0, …)) — lifetimeMoney kann durch
+ * Käufe nie sinken, reputation wächst aber nur über Prestiges; die
+ * Clampung schützt dennoch vor negativen Werten (z. B. nach Manipulation).
+ * floor via Math.floor (keine Rundung auf ganzen Cent o. ä.).
+ * Button erst ab Gewinn ≥ 1 aktiv (canPrestige, d. h. lifetimeMoney ≥ 1M
+ * bei Ruf 0 — Design-Entscheidung aus PLAN.md).
+ * @param {object} state Spielzustand
+ * @returns {number} Prestige-Gewinn in Rufpunkten (>= 0)
+ */
+export function prestigeGain(state) {
+  const gesamtRuf = Math.floor(Math.sqrt(state.lifetimeMoney / PRESTIGE_DIVISOR));
+  return Math.max(0, gesamtRuf - state.reputation);
+}
+
+/**
+ * Darf gerade prestiget werden? Gewinn ≥ 1 (SONST false und prestige() verweigert).
+ * Helfer für UI (Button disabled) und Tests; ändert nichts am State.
+ * @param {object} state Spielzustand
+ * @returns {boolean} true wenn prestigeGain(state) >= 1
+ */
+export function canPrestige(state) {
+  return prestigeGain(state) >= 1;
+}
+
+/**
+ * Führt «Neue Stadt» (Prestige) durch.
+ *
+ * Nur bei Gewinn: !canPrestige(state) (Gewinn < 1) → false, State bleibt
+ * EXAKT unverändert (frühe Rückgabe vor jeder Mutation).
+ *
+ * Reset-Umfang (Design-Entscheidung aus PLAN.md, SPIEL.md:27 «Reset von Geld,
+ * Produzenten und Upgrades»): money → 0 (gekauftes Geld ist Startkapital für
+ * den Neustart), blunts → 0 (Reservoir gehört zum Verkaufsweg),
+ * producerCounts je id → 0 (Produzenten werden neu gekauft),
+ * ownedUpgrades → [] (Upgrades/Sorten werden neu gekauft).
+ *
+ * BLEIBT erhalten (ebenfalls PLAN.md): reputation (akkumuliert über Prestiges,
+ * Basis des +10 %-Bonus), lifetimeMoney (Ruf-Basis — würde ein Reset die
+ * Future-Gewinne falsch berechnen) und bluntsTotal (Statistik, konsistent zu
+ * «wird nie zurückgesetzt» in state.js).
+ *
+ * @param {object} state Spielzustand (bei Erfolg mutiert)
+ * @returns {boolean} true bei erfolgreichem Prestige, false wenn Gewinn < 1
+ */
+export function prestige(state) {
+  if (!canPrestige(state)) {
+    return false; // Gewinn < 1 — State bleibt exakt unverändert
+  }
+  state.reputation += prestigeGain(state);
+  // Reset: Geld, Reservoir, Produzenten und Upgrades (siehe Docstring).
+  state.money = 0;
+  state.blunts = 0;
+  for (const producer of PRODUCERS) {
+    state.producerCounts[producer.id] = 0;
+  }
+  state.ownedUpgrades = [];
+  // lifetimeMoney, bluntsTotal und reputation bleiben bewusst erhalten.
+  return true;
 }

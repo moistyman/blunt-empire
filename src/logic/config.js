@@ -48,3 +48,19 @@ export const SORTEN = [
   { id: 'mondwasser', name: 'Mondwasser', price: 50000 },
   { id: 'drachenhauch', name: 'Drachenhauch', price: 500000 },
 ];
+
+// --- Meilenstein 4: Prestige «Neue Stadt» (SPIEL.md:24-27) ---
+
+// Basis-Divisor für die Ruf-Formel: Gesamt-Ruf = floor(sqrt(lifetimeMoney /
+// PRESTIGE_DIVISOR)). SPIEL.md: «Ruf = floor(sqrt(insgesamt verdientes Geld /
+// 1000000))». Ausgewertet in game.js prestigeGain() (Schritt 4.1).
+export const PRESTIGE_DIVISOR = 1000000;
+
+// Dauerhafter Einnahmen-Bonus pro Rufpunkt: jeder Rufpunkt gibt +10 % Einnahmen
+// (SPIEL.md: «Jeder Rufpunkt gibt dauerhaft +10 % Einnahmen»). Ausgewertet als
+// prestigeMultiplier = 1 + PRESTIGE_BONUS × reputation in game.js (Schritt 4.1).
+export const PRESTIGE_BONUS = 0.1;
+
+// Name der Prestige-Aktion («Neue Stadt» aus SPIEL.md). Bewusst als Spielwert
+// hier und nicht in render.js hardcodiert (Schritt 4.3 nutzt den Export).
+export const PRESTIGE_NAME = 'Neue Stadt';

@@ -56,12 +56,18 @@ describe('initialState (src/logic/state.js)', () => {
     // Schritt 3.1: ownedUpgrades (gekaufte Klick-Upgrades/Sorten) ergänzt den
     // Vertrag — Produzenten-Stufen stehen bewusst NICHT hier (werden aus
     // producerCounts abgeleitet).
+    // Schritt 4.1: lifetimeMoney (Einnahmen-Basis) und reputation (Prestige-Ruf)
+    // ergänzen den Vertrag — beide starten bei 0 und werden nie zurückgesetzt.
+    assert.equal(state.lifetimeMoney, 0, 'Einnahmen-Basis startet bei 0 (Schritt 4.1)');
+    assert.equal(state.reputation, 0, 'Prestige-Ruf startet bei 0 (Schritt 4.1)');
     assert.deepEqual(Object.keys(state).sort(), [
       'blunts',
       'bluntsTotal',
+      'lifetimeMoney',
       'money',
       'ownedUpgrades',
       'producerCounts',
+      'reputation',
     ]);
   });
 

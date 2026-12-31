@@ -9,17 +9,31 @@
 //   savedAt:  Unix-Timestamp (ms) des Speicherns — Grundlage für die Berechnung
 //             der Offline-Zeit im Browser-Zweig (Schritt 2.3).
 //   state:    der Spielzustand nach Vertrag aus state.js
-//             { money, blunts, bluntsTotal, ownedUpgrades, producerCounts } —
-//             vollständig, aber ohne Funktionen.
+//             { money, blunts, bluntsTotal, ownedUpgrades, producerCounts,
+//               lifetimeMoney, reputation } — vollständig, aber ohne Funktionen.
 //             Hinweis Schritt 3.1: ownedUpgrades ist ein additives Feld — die
 //             Versionsnummer bleibt bewusst 1, damit Saves aus Meilenstein 2
 //             (ohne das Feld) weiterladen (deserialize defaultet auf []).
+//             Hinweis Schritt 4.1: reputation/lifetimeMoney sind ebenfalls
+//             additives Felder mit Default 0 → SAVE_VERSION bleibt 1.
 
 import { PRODUCERS, CLICK_UPGRADES, SORTEN, OFFLINE_CAP_SECONDS } from './config.js';
 import { initialState } from './state.js';
 import { update } from './game.js';
 
-/** Aufbau-Version des Speicherformats. Erhöhen bei Formatänderungen. */
+/**
+ * Aufbau-Version des Speicherformats.
+ *
+ * Versions-Strategie (Backlog F4, Entscheidung Schritt 4.1): ADDITIVE Felder
+ * (neue state-Felder mit Default, z. B. ownedUpgrades in 3.1,
+ * reputation/lifetimeMoney in 4.1) erfordern KEINE Versions-Erhöhung —
+ * deserialize validiert fehlende Felder einzeln und defaultet auf
+ * initialState(), alte Saves laden trotzdem unverändert. Die Version erst
+ * erhöhen, wenn ein Feld ENTFÄLLT oder sich SEMANTISCH ändert (dann ist ein
+ * Altsave nicht mehr interpretierbar und wird verworfen). Eine echte
+ * Migrations-Strategie (Altsave → neue Version übersetzen) ist weiterhin
+ * nicht nötig und bliebe ein späterer Backlog-Punkt.
+ */
 export const SAVE_VERSION = 1;
 
 /** Alle bekannten Einmal-Upgrade-ids (Klick-Upgrades UND Sorten) für die Validierung. */
@@ -37,6 +51,8 @@ const BEKANNTE_UPGRADE_IDS = new Set([
  * versehentlich angehängten Zusatzfelder mit in den Save rutschen.
  * ownedUpgrades (Schritt 3.1): es werden nur bekannte Upgrade-ids übernommen
  * (analog zu producerCounts) — Reihenfolge bleibt erhalten.
+ * lifetimeMoney/reputation (Schritt 4.1): additive Felder, werden wie die
+ * übrigen Kernfelder direkt übernommen (Validierung passiert beim Load).
  *
  * @param {object} state Spielzustand (nicht mutiert)
  * @param {number} [now=Date.now()] Unix-Timestamp (ms) für savedAt
@@ -59,6 +75,8 @@ export function serialize(state, now = Date.now()) {
       bluntsTotal: state.bluntsTotal,
       ownedUpgrades,
       producerCounts,
+      lifetimeMoney: state.lifetimeMoney,
+      reputation: state.reputation,
     },
   });
 }
@@ -83,8 +101,8 @@ function isValidAmount(value) {
  * Ist die Struktur dagegen korrekt, werden die state-Felder EINZELN validiert
  * und gemerged (besser als alles wegzuwerfen — ein teilweise beschädigter Save
  * soll so viel wie möglich retten):
- *   - money, blunts, bluntsTotal: nur finite Zahlen >= 0 übernehmen, sonst
- *     Default aus initialState();
+ *   - money, blunts, bluntsTotal, lifetimeMoney, reputation (Schritt 4.1):
+ *     nur finite Zahlen >= 0 übernehmen, sonst Default aus initialState();
  *   - producerCounts: nur bekannte ids (aus config.PRODUCERS) werden
  *     übernommen — unbekannte ids (manipulierter/alter Save) werden verworfen;
  *     pro bekannter id nur finite Zahl >= 0, sonst 0;
@@ -92,10 +110,12 @@ function isValidAmount(value) {
  *     AUSSCHLIESSLICH bekannte Upgrade-ids (config.CLICK_UPGRADES + config.SORTEN)
  *     enthält — sonst [] (initialState-Default). Abwärtskompatibel: ein alter
  *     Save ohne das Feld → undefined → kein Array → [];
- *   - fehlende Felder -> initialState-Defaults.
+ *   - fehlende Felder -> initialState-Defaults. Abwärtskompatibilität für die
+ *     Prestige-Felder (Schritt 4.1): ein alter Save ohne reputation/
+ *     lifetimeMoney → undefined → isValidAmount false → Default 0.
  *
  * @param {string} json Save-String wie von serialize()
- * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number> }}
+ * @returns {{ money: number, blunts: number, bluntsTotal: number, ownedUpgrades: string[], producerCounts: Record<string, number>, lifetimeMoney: number, reputation: number }}
  */
 export function deserialize(json) {
   const fallback = initialState();
@@ -131,6 +151,11 @@ export function deserialize(json) {
         ? [...saved.ownedUpgrades] // Kopie: geteilte Referenzen zum geparsten Objekt vermeiden
         : [],
     producerCounts: {},
+    // Prestige-Felder (Schritt 4.1): additives Felder, gleiches Validierungs-
+    // muster wie money/bluntsTotal — finite Zahl >= 0, sonst Default 0.
+    // Alter Save ohne die Felder (M2/M3) → undefined → Default 0.
+    lifetimeMoney: isValidAmount(saved.lifetimeMoney) ? saved.lifetimeMoney : fallback.lifetimeMoney,
+    reputation: isValidAmount(saved.reputation) ? saved.reputation : fallback.reputation,
   };
   for (const producer of PRODUCERS) {
     const count = saved.producerCounts?.[producer.id];
