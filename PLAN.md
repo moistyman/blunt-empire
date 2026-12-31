@@ -183,4 +183,82 @@ Fantasienamen, die den Verkaufspreis erhöhen.
 ### Nach Meilenstein 3 (kein Schritt)
 - Reviewer prüft Meilenstein 3 gegen SPIEL.md → dann Stopp für Benutzertest.
 - ERLEDIGT: Review «bestanden mit Anmerkungen» (keine kritischen/wichtigen Funde,
-  N31–N35 im Backlog), Benutzertest steht aus.
+  N31–N35 im Backlog). Benutzertest: übersprungen — der Nutzer ging direkt auf
+  Meilenstein 4 (implizite Freigabe).
+
+## Meilenstein 4: Prestige «Neue Stadt»
+
+SPIEL.md:24-27 — Ruf = floor(sqrt(insgesamt verdientes Geld / 1000000)), jeder Rufpunkt
+gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
+
+### Design-Entscheidungen (Lead — SPIEL.md nennt keine Details; alle Werte in config.js)
+- **Basis «insgesamt verdientes Geld»:** neuer State-Feld `lifetimeMoney` — die Summe
+  aller Einnahmen aus Auto-Verkauf (Produktion + Klicks), wächst in `update()`
+  (und damit in `applyOffline`), wird NIE zurückgesetzt. `state.money` ist gekauftes
+  Geld und daher keine taugliche Basis.
+- **Ruf-Formel:** Gesamt-Ruf = floor(sqrt(lifetimeMoney / 1.000.000)).
+  Prestige-Gewinn = Gesamt-Ruf − bereits besessener Ruf. Button erst aktiv ab
+  Gewinn ≥ 1 (d. h. lifetimeMoney ≥ 1M).
+- **Was Prestige zurücksetzt:** money → 0, producerCounts → alle 0, ownedUpgrades → [],
+  Reservoir → 0. **Was bleibt:** reputation (akkumuliert dauerhaft), lifetimeMoney,
+  bluntsTotal (Statistik, konsistent zu «wird nie zurückgesetzt» in state.js).
+- **+10 % Einnahmen:** `PRESTIGE_BONUS = 0.1`; effektiver Verkaufspreis =
+  salePrice(state) × (1 + 0.1 × Ruf) — gilt für JEDEN Auto-Verkauf (Klicks und
+  Produktion). UI zeigt den effektiven Preis in der «Verkaufspreis»-Zeile plus
+  Ruf-Anzeige («Ruf: 3 · +30 % Einnahmen»).
+- **Save-Kompatibilität (Backlog F4):** Beide neuen Felder sind additiv mit Default 0
+  (`reputation`, `lifetimeMoney`) → SAVE_VERSION bleibt 1, alte Saves laden mit Defaults.
+  Versions-Erhöhung erst nötig, wenn je ein Feld ENTFÄLLT/geändert wird — im Code
+  dokumentieren.
+- **Zweistufige Bestätigung in der UI** (kein window.confirm — mobil unzuverlässig):
+  Button «Neue Stadt gründen» zeigt den Gewinn an; nach erstem Klick wird daraus
+  «Wirklich zurücksetzen?» mit Abbrechen-Option.
+
+### Schritte
+
+- [ ] **4.1 Prestige-Logik (ohne DOM)**
+  - Dateien: `src/logic/config.js`, `src/logic/state.js`, `src/logic/game.js`, `src/logic/save.js`
+  - Ziel: Config (`PRESTIGE_DIVISOR = 1000000`, `PRESTIGE_BONUS = 0.1`,
+    `PRESTIGE_NAME = 'Neue Stadt'`); State (`reputation: 0`, `lifetimeMoney: 0`);
+    game.js: `lifetimeMoney`-Akkumulation im `update()`-Verkauf, effektiver Verkaufspreis
+    mit Prestige-Multiplikator, `prestigeGain(state)`, `canPrestige(state)`,
+    `prestige(state)` (Reset wie oben, nur bei Gewinn ≥ 1, sonst false + unverändert),
+    `prestigeMultiplier(state)`; save.js: neue Felder in serialize/deserialize
+    (additiv, Version bleibt 1, Kommentar zur Versions-Strategie).
+  - Test: `node --test` bleibt grün (bestehende Tests ggf. minimal anpassen, Begründung).
+
+- [ ] **4.2 Unit-Tests für Prestige-Logik**
+  - Dateien: `tests/prestige.test.js`, ggf. `tests/save.test.js` ergänzen
+  - Ziel: lifetimeMoney wächst nur über Einnahmen (nicht über Käufe); Ruf-Formel exakt
+    (1M → 1, 4M → 2, 9.999M → 3, floor-Verhalten); Gewinn = Delta; prestige-Reset
+    vollständig (money/producerCounts/ownedUpgrades/blunts) aber reputation/lifetimeMoney/
+    bluntsTotal bleiben; Prestige-Multiplikator auf Einnahmen (+10 %/Punkt, Klicks UND
+    Produktion); canPrestige-Grenze (999.999 $ → false); applyOffline counted
+    lifetimeMoney + Prestige-Wirkung; Save-Round-Trip behält reputation/lifetimeMoney;
+    alter Save ohne Felder → 0.
+  - Test: `node --test` grün.
+
+- [ ] **4.3 UI: Prestige-Bereich**
+  - Dateien: `src/ui/render.js`, `src/styles.css`, `tests/ui.smoke.test.js`
+  - Ziel: Eigenen Bereich «Neue Stadt» mit Ruf-Anzeige («Ruf: X · +Y % Einnahmen»),
+    Gewinn-Vorschau («Beim Neustart: +Z Ruf»), Button mit zweistufiger Bestätigung
+    (erster Klick → «Wirklich zurücksetzen?» + Abbrechen), disabled bei Gewinn < 1;
+    «Verkaufspreis»-Zeile zeigt den effektiven Preis (inkl. Prestige). Keine
+    Hardcodierung (Werte/Name aus config).
+  - Test: DOM-Stub-Tests (ui.smoke) ergänzt.
+
+- [ ] **4.4 Anbindung (main.js)**
+  - Dateien: `src/main.js`
+  - Ziel: onPrestige-Handler (zweistufige UI-Logik) → `prestige(state)` + `updateUI`;
+    Node-Smoke um Prestige-Demo erweitert (lifetimeMoney setzen → Prestige → Reset
+    prüfen → Ruf-Wirkung auf Einnahmen); Node-Zweig bleibt storage-/DOM-frei.
+  - Test: `node --test` grün; `node src/main.js` Exit 0.
+
+- [ ] **4.5 Tests grün + Meilenstein-Check**
+  - Dateien: `tests/*.test.js`
+  - Ziel: `node --test` vollständig grün, Meilenstein 4 komplett (Ruf-Formel,
+    +10 %/Punkt, Reset-Umfang, Saves enthalten Prestige-Felder), PLAN.md abgehakt.
+  - Test: `node --test` + Browser-Test.
+
+### Nach Meilenstein 4 (kein Schritt)
+- Reviewer prüft Meilenstein 4 gegen SPIEL.md → dann Stopp für Benutzertest.
