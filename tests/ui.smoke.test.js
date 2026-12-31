@@ -14,6 +14,7 @@ import {
   PRODUCERS,
   CLICK_UPGRADES,
   SORTEN,
+  SELL_PRICE_BASE,
   PRESTIGE_NAME,
   PRESTIGE_BONUS,
   PRESTIGE_DIVISOR,
@@ -774,4 +775,130 @@ test('buildUI: Klick auf Prestige-Buttons ohne onPrestige-Handler wirft nicht (V
   assert.doesNotThrow(() => button._listeners.click[0](), 'Erster Klick erneut');
   assert.doesNotThrow(() => button._listeners.click[0](), 'Bestaetigen ohne Handler');
   assert.equal(button.textContent, `${PRESTIGE_NAME} gründen`, 'Zurueck im Ruhezustand');
+});
+
+// --- Tester-Ergaenzungen (Verifikation Schritt 4.3) ----------------------------
+
+// Gewinn-Vorschau im grossen Zahlenbereich: lifetimeMoney 25M bei
+// PRESTIGE_DIVISOR 1M -> Gesamt-Ruf floor(sqrt(25)) = 5 (Formel aus
+// src/logic, hier nur als Erwartungswert). Gain 5 und 3 liegen unter 1000 —
+// formatNumber liefert also normale Schreibweise («+5 Ruf» / «+3 Ruf»).
+test('Tester: Gewinn-Vorschau gross — 25M bei rep 0 «+5 Ruf», bei rep 2 «+3 Ruf»', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  state.lifetimeMoney = 25 * PRESTIGE_DIVISOR; // 25M -> Gesamt-Ruf 5
+
+  updateUI(root, state);
+  const button = root.querySelector('#prestige-button');
+  assert.equal(button.disabled, false, 'Gewinn 5 >= 1 -> Button aktiv');
+  assert.equal(
+    root.querySelector('#prestige-preview').textContent,
+    'Beim Neustart: +5 Ruf',
+    'Vorschau bei rep 0 (Gain 5)',
+  );
+
+  // Besessener Ruf 2 -> Gewinn = 5 - 2 = 3; die Vorschau folgt dem Delta.
+  state.reputation = 2;
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#prestige-preview').textContent,
+    'Beim Neustart: +3 Ruf',
+    'Vorschau bei rep 2 (Gain 3)',
+  );
+  assert.equal(button.disabled, false, 'Gewinn 3 >= 1 -> bleibt aktiv');
+});
+
+// Hinweis-Span in der Verkaufspreis-Zeile: bei rep 0 versteckt UND leer
+// (Klassen-Toggle plus Text-Zuruecksetzen), bei rep 1 «inkl. +10 % Ruf»
+// sichtbar — Prozentwert aus PRESTIGE_BONUS abgeleitet (1 x 0.1 x 100,
+// formatiert wie in render.js).
+test('Tester: #stat-sale-hint — rep 0 versteckt/leer, rep 1 «inkl. +10 % Ruf» sichtbar', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  const hint = root.querySelector('#stat-sale-hint');
+  assert.ok(hint, '#stat-sale-hint-Anker existiert');
+
+  // rep 0: Hinweistext geleert und via .hidden ausgeblendet.
+  updateUI(root, state);
+  assert.ok(hint.className.split(/\s+/).includes('hidden'), 'rep 0: .hidden gesetzt');
+  assert.equal(hint.textContent, '', 'rep 0: Text geleert');
+
+  // rep 1: sichtbar, Text aus config abgeleitet.
+  state.reputation = 1;
+  updateUI(root, state);
+  assert.ok(!hint.className.split(/\s+/).includes('hidden'), 'rep 1: .hidden entfernt');
+  assert.equal(hint.textContent, `inkl. +${formatNumber(1 * PRESTIGE_BONUS * 100)} % Ruf`);
+  assert.equal(hint.textContent, 'inkl. +10 % Ruf', 'Expliziter Erwartungstext');
+});
+
+// Punkt 4a der Verifikation: buildUI setzt den Bestaetigungsmodus bei JEDEM
+// Aufruf auf RUHEZONE (Modul-Variable, render.js:248). Mehrere Aufbauten in
+// Folge duerfen sich nicht gegenseitig verwirren: ein im Altaufbau geoeffneter
+// Bestaetigungsmodus darf im neuen Aufbau NICHT als bereits bestaetigt
+// durchgehen (der erste Klick muesste sonst sofort prestigen).
+test('Tester: Mehrfach-buildUI-Isolation — neuer Aufbau startet in RUHEZONE (Punkt 4a)', () => {
+  const root = useFakeDom();
+  let prestigeCalls = 0;
+  const handlers = {
+    onClick() {},
+    onBuy() {},
+    onPrestige: () => {
+      prestigeCalls += 1;
+    },
+  };
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR; // Gewinn 1 -> Button aktiv
+
+  // Erster Aufbau: Vorschau aktiv, Bestaetigung OEFFEN.
+  buildUI(root, handlers);
+  updateUI(root, state);
+  const button1 = root.querySelector('#prestige-button');
+  button1._listeners.click[0]();
+  assert.equal(button1.textContent, 'Wirklich zurücksetzen?', 'Modus im Altaufbau offen');
+
+  // Zweiter Aufbau auf demselben Root: MUSS in RUHEZONE starten.
+  buildUI(root, handlers);
+  const button2 = root.querySelector('#prestige-button');
+  assert.notEqual(button1, button2, 'zweiter Aufbau erzeugt neue Nodes');
+  assert.equal(button2.textContent, `${PRESTIGE_NAME} gründen`, 'Neuer Aufbau startet in RUHEZONE');
+
+  updateUI(root, state);
+  assert.equal(button2.disabled, false, 'Nach updateUI wieder aktiv (Gewinn 1)');
+
+  // Erster Klick im neuen Aufbau: nur Bestaetigungsmodus — ein evtl.
+  // ueberlebender Modus aus dem Altaufbau darf ihn nicht ueberspringen.
+  button2._listeners.click[0]();
+  assert.equal(prestigeCalls, 0, 'Erster Klick nach Neuaufbau ruft onPrestige NICHT auf');
+  assert.equal(button2.textContent, 'Wirklich zurücksetzen?');
+
+  // Zweiter Klick = Bestaetigen: genau EINMAL, zurueck in RUHEZONE.
+  button2._listeners.click[0]();
+  assert.equal(prestigeCalls, 1, 'Bestaetigen nach Neuaufbau: onPrestige genau einmal');
+  assert.equal(button2.textContent, `${PRESTIGE_NAME} gründen`);
+});
+
+// Effektiver Preis aus BEIDEN Multiplikatoren kombiniert: 1 Sorte (salePrice
+// x2) UND reputation 2 (prestigeMultiplier x1.2) -> 2.4 $/Blunt. Erwartung
+// aus src/logic-Werten abgeleitet (formatNumber-Toleranz) plus expliziter Wert.
+test('Tester: Verkaufspreis mit Sorte UND Prestige — rep 2 (x1.2) + 1 Sorte (x2) -> 2.4 $/Blunt', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  state.reputation = 2;
+  state.ownedUpgrades = ['blauerSamt']; // 1 Sorte -> salePrice x2
+
+  updateUI(root, state);
+  const erwartet = formatNumber(SELL_PRICE_BASE * 2 * (1 + PRESTIGE_BONUS * 2));
+  assert.equal(
+    root.querySelector('#stat-sale-price').textContent,
+    `${erwartet} $/Blunt`,
+    'Erwartung aus src/logic-Werten abgeleitet (formatNumber)',
+  );
+  assert.equal(
+    root.querySelector('#stat-sale-price').textContent,
+    '2.4 $/Blunt',
+    'Expliziter Wert: 1 $ x 2 (Sorte) x 1.2 (Ruf 2)',
+  );
 });
