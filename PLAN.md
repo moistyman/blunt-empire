@@ -92,7 +92,7 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
     Node-Zweig (Smoke) läuft weiterhin ohne Fehler und ohne Storage.
   - Test: Statisch geprüft (Tester); Browser-Manualtest gehört dem Benutzer.
 
-- [ ] **2.4 Tests grün + Meilenstein-Check**
+- [x] **2.4 Tests grün + Meilenstein-Check**
   - Dateien: `tests/*.test.js`
   - Ziel: `node --test` vollständig grün, Meilenstein 2 komplett (5 Produzenten kaufbar,
     Speichern/Load, Offline-Cap), PLAN.md abgehakt.
