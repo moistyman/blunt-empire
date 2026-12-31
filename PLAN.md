@@ -152,13 +152,13 @@ Fantasienamen, die den Verkaufspreis erhöhen.
     («Nächste ×2 bei 10 Stück: 7/10») bzw. erreichte Badges; disabled wenn nicht bezahlbar.
   - Test: DOM-Stub-Tests (ui.smoke) ergänzt.
 
-- [ ] **3.4 Anbindung (main.js)**
+- [x] **3.4 Anbindung (main.js)**
   - Dateien: `src/main.js`
   - Ziel: onBuyUpgrade-Handler → `buyUpgrade` + `updateUI`; Node-Smoke um Upgrade-Demo
     erweitert; Node-Zweig bleibt storage-/DOM-frei.
   - Test: `node --test` grün; `node src/main.js` Exit 0.
 
-- [ ] **3.5 Tests grün + Meilenstein-Check**
+- [x] **3.5 Tests grün + Meilenstein-Check**
   - Dateien: `tests/*.test.js`
   - Ziel: `node --test` vollständig grün, Meilenstein 3 komplett (Upgrades kaufbar,
     Stufen-Boni wirken, Sorten erhöhen Verkaufspreis, Saves enthalten Upgrades),
