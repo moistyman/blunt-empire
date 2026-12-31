@@ -46,5 +46,17 @@ Geld kauft die ersten zwei Produzenten (Kumpel am Tisch, Drehmaschine), alles si
   - Ziel: `npm test` vollständig grün, Kernschleife vollständig spielbar, PLAN.md abgehakt.
   - Test: `npm test` + Browser-Test (Handy-Größe prüfen).
 
+- [ ] **1.7 Review-Nacharbeit: kumulative Blunts-Anzeige**
+  - Dateien: `src/logic/state.js`, `src/logic/game.js`, `src/ui/render.js`, `tests/game.test.js`, `tests/ui.smoke.test.js`
+  - Ziel: State bekommt einen kumulativen Zähler «insgesamt gedreht»; die UI zeigt diese
+    Summe statt des Reservoirs (Reservoir bleibt intern für denAuto-Verkauf).
+  - Test: `node --test` grün (bestehende Tests angepasst + neue für den Zähler).
+
+### Backlog (Review Meilenstein 1, kosmetisch — für später)
+- Preisanzeige rundet, Kauf-Check nutzt volle Floats (ab Meilenstein 3 relevant)
+- `format.js`: trimZeros-Regex fragil, «-0» möglich
+- «1 Blunts/s» → Singular
+- Veralteter Kommentar `render.js:61` (Placeholder)
+
 ### Nach Meilenstein 1 (kein Schritt)
 - Reviewer prüft Meilenstein 1 gegen SPIEL.md → dann Stopp für Benutzertest.
