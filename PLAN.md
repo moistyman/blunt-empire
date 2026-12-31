@@ -238,7 +238,7 @@ gibt dauerhaft +10 % Einnahmen, Reset von Geld, Produzenten und Upgrades.
     alter Save ohne Felder → 0.
   - Test: `node --test` grün.
 
-- [ ] **4.3 UI: Prestige-Bereich**
+- [x] **4.3 UI: Prestige-Bereich**
   - Dateien: `src/ui/render.js`, `src/styles.css`, `tests/ui.smoke.test.js`
   - Ziel: Eigenen Bereich «Neue Stadt» mit Ruf-Anzeige («Ruf: X · +Y % Einnahmen»),
     Gewinn-Vorschau («Beim Neustart: +Z Ruf»), Button mit zweistufiger Bestätigung
