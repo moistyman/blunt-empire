@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildUI, updateUI } from '../src/ui/render.js';
 import { initialState } from '../src/logic/state.js';
+import { click, update } from '../src/logic/game.js';
 
 // --- Minimal-Stub -----------------------------------------------------------
 
@@ -130,4 +131,29 @@ test('updateUI: kumpel-Button disabled bei money=0, enabled bei money>=10', () =
   );
   assert.equal(root.querySelector('#stat-money').textContent, '10 $');
   assert.match(kumpel.textContent, /^Kaufen · 10 \$$/);
+});
+
+// Regressionstest zum Review-Befund von Schritt 1.7: Die Zeile «Blunts
+// gedreht» muss den kumulativen Zaehler zeigen — auch wenn das Reservoir
+// gerade durch den Auto-Verkauf geleert wurde.
+test('Schritt 1.7 Regression: «Blunts gedreht» zeigt 5 nach 5 Klicks + update, obwohl Reservoir 0 ist', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  // Echten Spielablauf statt manueller State-Zuweisung: 5 Klicks + 1 Tick.
+  for (let i = 0; i < 5; i += 1) {
+    click(state);
+  }
+  update(state, 1); // keine Produzenten → Reservoir (5) wird verkauft, Reservoir = 0
+
+  assert.equal(state.blunts, 0, 'Vorbedingung: Reservoir ist nach dem Auto-Verkauf leer');
+  assert.equal(state.bluntsTotal, 5, 'Vorbedingung: kumulativer Zaehler zählt 5');
+
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#stat-blunts').textContent,
+    '5',
+    'Zeile «Blunts gedreht» zeigt bluntsTotal (5), nicht das geleerte Reservoir (0)',
+  );
 });

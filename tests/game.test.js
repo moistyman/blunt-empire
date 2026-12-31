@@ -305,3 +305,92 @@ describe('Integration: Smoke-Pfad Klicks + Käufe + update', () => {
     assert.deepEqual(state, vor, 'fehlgeschlagener Kauf lässt den State exakt unverändert');
   });
 });
+
+// Dedizierte Tests für den kumulativen Zähler bluntsTotal (Schritt 1.7,
+// Review-Nacharbeit zu Meilenstein 1). Ergänzen die bestehenden Tests und
+// isolieren das Verhalten von state.bluntsTotal — nie Reservoir (blunts).
+describe('Schritt 1.7: kumulativer Zaehler bluntsTotal (dediziert)', () => {
+  test('initialState: bluntsTotal startet bei 0', () => {
+    const state = initialState();
+    assert.equal(
+      state.bluntsTotal,
+      0,
+      'kumulativer Zaehler initialState().bluntsTotal === 0',
+    );
+  });
+
+  test('click(): 3 Klicks heben bluntsTotal und blunts gleichzeitig um 3', () => {
+    const state = initialState();
+    for (let i = 0; i < 3; i += 1) {
+      click(state);
+    }
+    assert.equal(state.blunts, 3, 'Reservoir nach 3 Klicks: 3');
+    assert.equal(state.bluntsTotal, 3, 'bluntsTotal nach 3 Klicks: 3');
+    assert.equal(state.money, 0, 'Klicks allein ändern money nicht');
+  });
+
+  test('bluntsTotal überlebt das Reservoir-Leeren: nach click + update(1) ist Reservoir 0, Zaehler bleibt 3', () => {
+    const state = initialState();
+    for (let i = 0; i < 3; i += 1) {
+      click(state);
+    }
+    assert.equal(state.blunts, 3, 'vor dem update: 3 gedrehte Blunts im Reservoir');
+
+    update(state, 1); // keine Produzenten → Reservoir (3) wird verkauft, Reservoir = 0
+    assert.equal(state.blunts, 0, 'Reservoir ist nach dem Auto-Verkauf geleert');
+    assertApprox(state.money, 3, '3 Klick-Blunts à 1 $ verkauft');
+    assert.equal(
+      state.bluntsTotal,
+      3,
+      'bluntsTotal bleibt 3 — der kumulative Zaehler wird durch den Verkauf NICHT zurückgesetzt',
+    );
+  });
+
+  test('update() mit Produzenten: 1 maschine, update(2) ×2 → bluntsTotal 4 (akkumuliert über Ticks)', () => {
+    const state = initialState();
+    state.producerCounts.maschine = 1; // 1 Blunt/s
+    update(state, 2);
+    update(state, 2);
+    assertApprox(state.bluntsTotal, 4, '2 × (1/s × 2 s) = 4 auf bluntsTotal akkumuliert');
+    assert.equal(state.blunts, 0, 'Reservoir bleibt nach jedem update leer');
+    assertApprox(state.money, 4, '4 produzierte Blunts à 1 $ verkauft');
+  });
+
+  test('Misserfolgsfall: buy() gibt false zurück → bluntsTotal unverändert', () => {
+    const state = initialState();
+    state.money = 9.99; // unter dem kumpel-Preis 10
+    for (let i = 0; i < 3; i += 1) {
+      click(state);
+    }
+    const zaehlerVor = state.bluntsTotal;
+    const vor = snapshot(state);
+
+    assert.equal(buy(state, 'kumpel'), false, 'Kauf muss bei money < Preis scheitern');
+    assert.equal(
+      state.bluntsTotal,
+      zaehlerVor,
+      'fehlgeschlagener Kauf ändert bluntsTotal nicht',
+    );
+    assert.deepEqual(state, vor, 'fehlgeschlagener Kauf lässt den ganzen State unverändert');
+  });
+
+  test('No-op-Guards: update(state, 0/negativ/NaN) lässt bluntsTotal unverändert', () => {
+    for (const invalide of [0, -1, -0.0001, NaN]) {
+      const state = initialState();
+      state.producerCounts.kumpel = 2; // würde sonst produzieren
+      for (let i = 0; i < 3; i += 1) {
+        click(state);
+      }
+      const zaehlerVor = state.bluntsTotal;
+      const vor = snapshot(state);
+
+      update(state, invalide);
+      assert.equal(
+        state.bluntsTotal,
+        zaehlerVor,
+        `update(state, ${String(invalide)}) darf bluntsTotal nicht ändern`,
+      );
+      assert.deepEqual(state, vor, `update(state, ${String(invalide)}) ist ein No-op`);
+    }
+  });
+});
