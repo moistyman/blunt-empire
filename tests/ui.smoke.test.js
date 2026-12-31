@@ -1,4 +1,5 @@
-// Smoke-Test für src/ui/render.js (Schritt 1.4) mit minimalem Fake-DOM.
+// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1 und 3.3) mit
+// minimalem Fake-DOM.
 // Bewusst ohne Abhängigkeiten (kein jsdom): nur die DOM-APIs, die render.js
 // tatsächlich benutzt (createElement/createTextNode, appendChild/append,
 // textContent, className/id/dataset/type/disabled, addEventListener,
@@ -9,7 +10,7 @@ import assert from 'node:assert/strict';
 import { buildUI, updateUI } from '../src/ui/render.js';
 import { initialState } from '../src/logic/state.js';
 import { click, update } from '../src/logic/game.js';
-import { PRODUCERS } from '../src/logic/config.js';
+import { PRODUCERS, CLICK_UPGRADES, SORTEN } from '../src/logic/config.js';
 
 // --- Minimal-Stub -----------------------------------------------------------
 
@@ -218,4 +219,161 @@ test('updateUI: bei money=0 sind alle 5 Kauf-Buttons disabled; fabrik-Preis als 
     false,
     'money=200000 >= Preis 200000 -> enabled',
   );
+});
+
+// --- Schritt 3.3: Upgrade-Bereiche + Stufen-Badges ----------------------------
+
+// Karten einer Upgrade-Gruppe (Gruppe > .upgrade-grid > .upgrade-card-Karten).
+function gridCards(groupEl) {
+  const grid = groupEl.children.find((c) => c.className.split(/\s+/).includes('upgrade-grid'));
+  assert.ok(grid, 'upgrade-grid in der Gruppe gefunden');
+  return grid.children;
+}
+
+test('buildUI: Upgrade-Fläche mit 2 Klick-Upgrade- und 4 Sorten-Karten (data-id) + Verkaufspreis-Zeile (Schritt 3.3)', () => {
+  const root = useFakeDom();
+  const upgradeBuys = [];
+  buildUI(root, {
+    onClick() {},
+    onBuy() {},
+    onBuyUpgrade: (id) => upgradeBuys.push(id),
+  });
+
+  // Eine Upgrade-Sektion mit Überschrift «Upgrades» und genau zwei Gruppen.
+  const section = root.querySelector('#upgrades');
+  assert.ok(section, '#upgrades-Sektion existiert');
+  const heading = section.children.find((c) => c.tagName === 'h2');
+  assert.equal(heading.textContent, 'Upgrades');
+
+  const gruppen = section.children.filter((c) => c.className.split(/\s+/).includes('upgrade-group'));
+  assert.equal(gruppen.length, 2, 'zwei Gruppen: Klick-Upgrades und Sorten');
+  const [klickGruppe, sortenGruppe] = gruppen;
+  assert.equal(
+    klickGruppe.children.find((c) => c.tagName === 'h3').textContent,
+    'Klick-Upgrades',
+  );
+  assert.equal(
+    sortenGruppe.children.find((c) => c.tagName === 'h3').textContent,
+    'Sorten',
+  );
+
+  // Genau eine Karte pro Config-Eintrag — abgeleitet, nicht hartcodiert:
+  // 2 Klick-Upgrades + 4 Sorten.
+  assert.equal(CLICK_UPGRADES.length, 2);
+  assert.equal(SORTEN.length, 4);
+  assert.equal(gridCards(klickGruppe).length, 2, 'zwei Klick-Upgrade-Karten');
+  assert.equal(gridCards(sortenGruppe).length, 4, 'vier Sorten-Karten');
+
+  // Event-Delegation wie beim Kauf-Button: Klick meldet die Config-id an
+  // handlers.onBuyUpgrade — Reihenfolge wie in den Config-Listen.
+  for (const upgrade of [...CLICK_UPGRADES, ...SORTEN]) {
+    const card = root.querySelector(`.upgrade-card[data-id="${upgrade.id}"]`);
+    assert.ok(card, `Upgrade-Karte für "${upgrade.id}" existiert`);
+    const button = card.querySelector('.buy-button');
+    assert.ok(button, `Kauf-Button in Upgrade-Karte "${upgrade.id}" existiert`);
+    button._listeners.click[0]();
+  }
+  assert.deepEqual(
+    upgradeBuys,
+    [...CLICK_UPGRADES, ...SORTEN].map((u) => u.id),
+    'Upgrade-Buttons melden die Config-ids in Reihenfolge',
+  );
+
+  // Stats: zusätzliche Zeile «Verkaufspreis» mit Wert-Knoten #stat-sale-price.
+  assert.ok(root.querySelector('#stat-sale-price'), '#stat-sale-price existiert');
+  assert.equal(statLabel(root, 'stat-sale-price'), 'Verkaufspreis');
+});
+
+test('buildUI: Upgrade-Button-Klick ohne onBuyUpgrade-Handler wirft nicht (Verdrahtung erst in 3.4)', () => {
+  // Bisheriger main.js-Stand: handlers haben nur onClick/onBuy — der optionale
+  // Handler darf fehlen, ohne dass ein Klick crashen darf.
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const button = root.querySelector('.buy-button[data-id="papers"]');
+  assert.ok(button, 'papers-Button existiert');
+  assert.doesNotThrow(() => button._listeners.click[0]());
+});
+
+test('updateUI: Verkaufspreis-Zeile folgt salePrice; bei money=0 alle Upgrade-Buttons disabled; besessene Karte .owned + «Besitzt» (Schritt 3.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onBuyUpgrade() {} });
+  const state = initialState(); // money: 0, keine Upgrades
+
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-sale-price').textContent, '1 $/Blunt');
+
+  for (const upgrade of [...CLICK_UPGRADES, ...SORTEN]) {
+    const button = root.querySelector(`.buy-button[data-id="${upgrade.id}"]`);
+    assert.ok(button, `Upgrade-Button für "${upgrade.id}" existiert`);
+    assert.equal(button.disabled, true, `${upgrade.id} (Preis ${upgrade.price}) ist bei money=0 disabled`);
+  }
+
+  // Besitzt-Zustand: papers gekauft — die Karte ist auch bei genug Geld
+  // (1000 >= 50) disabled und zeigt «Besitzt»; finger (500) bleibt kaufbar.
+  state.money = 1000;
+  state.ownedUpgrades = ['papers'];
+  updateUI(root, state);
+
+  const papersCard = root.querySelector('.upgrade-card[data-id="papers"]');
+  assert.ok(
+    papersCard.className.split(/\s+/).includes('owned'),
+    'papers-Karte hat die Klasse .owned',
+  );
+  const papersButton = root.querySelector('.buy-button[data-id="papers"]');
+  assert.equal(papersButton.disabled, true, 'besessenes Upgrade bleibt disabled');
+  assert.equal(papersButton.textContent, 'Besitzt');
+
+  const fingerCard = root.querySelector('.upgrade-card[data-id="finger"]');
+  assert.ok(!fingerCard.className.split(/\s+/).includes('owned'), 'ungekaufte Karte ohne .owned');
+  const fingerButton = root.querySelector('.buy-button[data-id="finger"]');
+  assert.equal(fingerButton.disabled, false, 'finger (500) ist bei money=1000 kaufbar');
+  assert.match(fingerButton.textContent, /^Kaufen · 500 \$$/);
+
+  // Die Verkaufspreis-Zeile macht die Sorten-Wirkung sichtbar: 1 besessene
+  // Sorte -> 2 $/Blunt (salePrice aus src/logic, keine UI-Formel).
+  state.ownedUpgrades = ['papers', 'blauerSamt'];
+  updateUI(root, state);
+  assert.equal(root.querySelector('#stat-sale-price').textContent, '2 $/Blunt');
+});
+
+test('updateUI: Stufen-Fortschritt je Produzent — 7 -> «7/10», 50 -> «Alle ... erreicht» (Schritt 3.3)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onBuyUpgrade() {} });
+  const state = initialState();
+  const kumpel = root.querySelector('.producer-card[data-id="kumpel"]');
+
+  // Stufe 0 (7 < 10): Fortschritt «7/10», kein Badge.
+  state.producerCounts.kumpel = 7;
+  updateUI(root, state);
+  assert.equal(kumpel.querySelector('.milestone-badges').textContent, '');
+  assert.equal(
+    kumpel.querySelector('.milestone-text').textContent,
+    'Nächste ×2 bei 10 Stück: 7/10',
+  );
+
+  // Stufe 1 erreicht (12 >= 10): Badge «×2 ✓», nächste Schwelle 25.
+  state.producerCounts.kumpel = 12;
+  updateUI(root, state);
+  assert.equal(kumpel.querySelector('.milestone-badges').textContent, '×2 ✓');
+  assert.equal(
+    kumpel.querySelector('.milestone-text').textContent,
+    'Nächste ×2 bei 25 Stück: 12/25',
+  );
+
+  // Alle 3 Stufen erreicht (50): Abschluss-Text mit Maximal-Multiplikator ×8.
+  state.producerCounts.kumpel = 50;
+  updateUI(root, state);
+  assert.match(
+    kumpel.querySelector('.milestone-text').textContent,
+    /^Alle ×2-Boni erreicht \(×8\)$/,
+  );
+  assert.equal(kumpel.querySelector('.milestone-badges').textContent, '×8 ✓');
+
+  // Andere Produzenten bleiben unberuehrt: Bestand 0 -> «0/10».
+  const maschine = root.querySelector('.producer-card[data-id="maschine"]');
+  assert.equal(
+    maschine.querySelector('.milestone-text').textContent,
+    'Nächste ×2 bei 10 Stück: 0/10',
+  );
+  assert.equal(maschine.querySelector('.milestone-badges').textContent, '');
 });

@@ -186,3 +186,84 @@ body {
   border-color: #2a332d;
   cursor: not-allowed;
 }
+
+/* e) Upgrade-Bereiche (Schritt 3.3): gleiches Karten-Muster wie die
+   Produzenten (gleiches Grid/Karten-Design), zwei Gruppen mit Überschrift.
+   Mobile-first: das Grid bricht wie bei .producers auf schmalen Screens
+   automatisch auf 1 Spalte um. Keine Animationen (Meilenstein 5). */
+
+.upgrades {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upgrades-title {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.upgrade-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.upgrade-group-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.upgrade-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.upgrade-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: var(--bg-card);
+  border: 3px solid var(--kontur-soft);
+  border-radius: 14px;
+}
+
+.upgrade-name {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+/* Besitzt-Zustand: dezent abgehoben (gruene Kontur + etwas kraeftiger
+   gruener Hintergrund) und ✓ hinter dem Namen — reines
+   CSS-Merkmal; der Button-Text «Besitzt» kommt aus updateUI. */
+.upgrade-card.owned {
+  border-color: var(--accent-dunkel);
+  background: #1e3524;
+}
+
+.upgrade-card.owned .upgrade-name {
+  color: var(--accent);
+}
+
+.upgrade-card.owned .upgrade-name::after {
+  content: ' ✓';
+}
+
+/* Stufen-Fortschritt je Produzent (Schritt 3.3): klein und gedaempft, damit
+   die Karte im Fokus bleibt. Badge (×2 ✓) etwas kraeftiger gewichtet. */
+.milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.milestone-badges {
+  font-weight: 700;
+  color: var(--accent-dunkel);
+}
