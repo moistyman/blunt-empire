@@ -5,6 +5,7 @@
 
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
+import { formatNumber } from './logic/format.js';
 
 console.log('--- Smoke-Test Schritt 1.2 (Logik, ohne UI) ---');
 
@@ -48,4 +49,18 @@ update(state, 0.25);
 console.log('Nach update(0.25 s): money =', state.money, '(exakt:', state.money + ')');
 
 console.log('Endzustand:', state);
+
+// 8) Zahlenformat (Schritt 1.3): Kurzformat ab 1000, darunter normal
+console.log('--- Zahlenformat (Schritt 1.3) ---');
+console.log('formatNumber(950)   =', formatNumber(950));    // "950"
+console.log('formatNumber(12.5)  =', formatNumber(12.5));   // "12.5"
+console.log('formatNumber(0.5)   =', formatNumber(0.5));    // "0.5"
+console.log('formatNumber(1234)  =', formatNumber(1234));   // "1.2K"
+console.log('formatNumber(9999)  =', formatNumber(9999));   // "10K"
+console.log('formatNumber(3.4e6) =', formatNumber(3.4e6));  // "3.4M"
+console.log('formatNumber(5.6e9) =', formatNumber(5.6e9));  // "5.6B"
+console.log('formatNumber(1e12)  =', formatNumber(1e12));   // "1T"
+console.log('formatNumber(1e15)  =', formatNumber(1e15));   // "1Qa"
+console.log('formatNumber(-1234) =', formatNumber(-1234));  // "-1.2K" (kein Crash)
+
 console.log('--- Smoke-Test vorbei ---');
