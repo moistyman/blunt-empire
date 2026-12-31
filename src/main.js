@@ -9,10 +9,11 @@
 
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond, buyUpgrade, clickPower, salePrice, prestige, canPrestige, prestigeGain, prestigeMultiplier } from './logic/game.js';
+import { checkAchievements } from './logic/achievements.js';
 import { formatNumber } from './logic/format.js';
 import { OFFLINE_CAP_SECONDS } from './logic/config.js';
 import { serialize, deserialize, applyOffline } from './logic/save.js';
-import { buildUI, updateUI } from './ui/render.js';
+import { buildUI, updateUI, zeigeToast, erfolgToastText, offlineToastText } from './ui/render.js';
 
 if (typeof document !== 'undefined') {
   // --- Browser-Zweig ---
@@ -59,13 +60,18 @@ if (typeof document !== 'undefined') {
   //    bekommen; ungültig/fehlend -> 0 s Offline (kein Doppel-Taetseln).
   // 3) applyOffline(state, sekunden) rechnet den Offline-Ertrag — der Cap
   //    (OFFLINE_CAP_SECONDS = 28800 s) kommt aus src/logic, nicht aus main.js.
+  //    Schritt 5.3: zusaetzlich wird lifetimeMoney VOR applyOffline
+  //    festgehalten — die Differenz NACHHER ist der Offline-Erloes fuer den
+  //    Offline-Toast (offlineToastText in render.js; keine API-Aenderung an
+  //    save.js noetig, DESIGN-Entscheidung aus PLAN.md).
   // 4) Erst DANACH startet die Tick-Schleife (letzterTick = jetzt).
   // Kein Save bzw. kaputt: frischer initialState()-Zustand wie bisher.
-  // Kein Offline-Toast: Anzeige ist Feinschliff in Meilenstein 5.
   const rohSave = liesSave();
   let state;
+  let lifetimeMoneyVorOffline = 0; // Basis fuer den Offline-Toast (Schritt 5.3)
   if (rohSave !== null) {
     state = deserialize(rohSave);
+    lifetimeMoneyVorOffline = state.lifetimeMoney;
     let offlineSekunden = 0;
     try {
       const savedAt = JSON.parse(rohSave).savedAt;
@@ -81,6 +87,16 @@ if (typeof document !== 'undefined') {
   }
 
   const root = document.getElementById('app');
+
+  // Prueft Erfolge und meldet NEU freigeschaltete als Toast(s) (Schritt 5.3):
+  // pro Erfolg einer, Text via erfolgToastText (Name aus config.ACHIEVEMENTS).
+  // checkAchievements (src/logic/achievements.js) ist idempotent und liefert
+  // nur neue ids — ein Aufruf ohne Aenderung ist ein billiges No-op ([]).
+  function pruefeErfolgeUndToaste() {
+    for (const id of checkAchievements(state)) {
+      zeigeToast(erfolgToastText(id));
+    }
+  }
 
   buildUI(root, {
     onClick: () => {
@@ -118,6 +134,21 @@ if (typeof document !== 'undefined') {
   });
   updateUI(root, state);
 
+  // Erfolgs-Check + Toasts beim Laden (Schritt 5.3): der erste
+  // checkAchievements-Aufruf holt auch Freischaltungen ab, die schon
+  // durch die Offline-Zeit verdient wurden (z. B. «Erste Million» via
+  // applyOffline). Reihenfolge-Entscheidung (deterministisch, bei JEDEM
+  // Laden gleich): Der Offline-Toast wird ZULETZT emittiert — die Queue ist
+  // newest-first, dadurch steht er GANZ OBEN im Stapel: die
+  // Willkommens-Erloes-Zusammenfassung ist die wichtigste Meldung bei der
+  // Rückkehr, die Erfolgs-Toasts (aus derselben Offline-Zeit gelöst) stehen
+  // darunter als sekundärer Kontext.
+  pruefeErfolgeUndToaste();
+  const offlineText = offlineToastText(lifetimeMoneyVorOffline, state.lifetimeMoney);
+  if (offlineText !== null) {
+    zeigeToast(offlineText); // Differenz 0 -> offlineToastText null -> KEIN Toast
+  }
+
   // Spielschleife (Schritt 1.5): Tick alle 250 ms. Die Produktion wird nach
   // VERGANGENER ZEIT berechnet (Differenz von Date.now(), nicht pro Frame
   // akkumuliert — SPIEL.md): Faellt ein Tick aus (Tab-Wechsel, Shutdown),
@@ -137,6 +168,12 @@ if (typeof document !== 'undefined') {
     const vergangenSekunden = Math.min(gemesseneSekunden, OFFLINE_CAP_SECONDS);
     update(state, vergangenSekunden);
     updateUI(root, state);
+    // Erfolgs-Check im Tick (Schritt 5.3), NACH update(): neu freigeschaltete
+    // Erfolge werden als Toast(s) gemeldet (pro Erfolg einer — die Reihenfolge
+    // uebernimmt die newest-first-Queue von zeigeToast). Nichts neu -> [] ->
+    // kein Toast. Bewusst nicht in den Klick-/Kauf-Headern: der naechste Tick
+    // (<= 250 ms) hoert die State-Aenderung ohnehin auf.
+    pruefeErfolgeUndToaste();
   }, TICK_INTERVALL_MS);
 
   // Autosave (Schritt 2.3): alle 10 s sowie beim Verlassen/Verbergen der Seite

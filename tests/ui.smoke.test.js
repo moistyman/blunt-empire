@@ -1,4 +1,4 @@
-// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3 und 4.3)
+// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3 und 5.3)
 // mit minimalem Fake-DOM.
 // Bewusst ohne Abhängigkeiten (kein jsdom): nur die DOM-APIs, die render.js
 // tatsächlich benutzt (createElement/createTextNode, appendChild/append,
@@ -7,9 +7,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildUI, updateUI } from '../src/ui/render.js';
+import {
+  buildUI,
+  updateUI,
+  zeigeToast,
+  konfiguriereToastTimer,
+  erfolgToastText,
+  offlineToastText,
+} from '../src/ui/render.js';
 import { initialState } from '../src/logic/state.js';
 import { click, update } from '../src/logic/game.js';
+import { checkAchievements } from '../src/logic/achievements.js';
+import { applyOffline } from '../src/logic/save.js';
 import {
   PRODUCERS,
   CLICK_UPGRADES,
@@ -18,6 +27,7 @@ import {
   PRESTIGE_NAME,
   PRESTIGE_BONUS,
   PRESTIGE_DIVISOR,
+  ACHIEVEMENTS,
 } from '../src/logic/config.js';
 import { formatNumber } from '../src/logic/format.js';
 
@@ -930,4 +940,264 @@ test('Tester: Verkaufspreis mit Sorte UND Prestige — rep 2 (x1.2) + 1 Sorte (x
     '2.4 $/Blunt',
     'Expliziter Wert: 1 $ x 2 (Sorte) x 1.2 (Ruf 2)',
   );
+});
+
+// --- Schritt 5.3: Toast-System + Erfolge-UI + Offline-Toast ---------------------
+//
+// Timer-Steuerung: render.js bietet den dokumentierten Test-Hook
+// konfiguriereToastTimer() — die Auto-Verschwinden-Timer (~4 s) laufen gegen
+// injizierbare setTimeout/clearTimeout-Funktionen. Die Tests steuern die
+// «Zeit» selbst: node --test wartet KEINE 4 s pro Toast-Test und haengt nicht
+// an echten Timern.
+
+// Fake-Timer: verwaltet offene Timer (Einfuege-Reihenfolge = Toast-Reihenfolge,
+// aeltester zuerst) und laesst sie auf Kommando ausloesen.
+function installiereFakeToastTimer() {
+  const aktiv = new Map();
+  const fake = {
+    setTimeout(fn) {
+      const id = { fn };
+      aktiv.set(id, fn);
+      return id;
+    },
+    clearTimeout(id) {
+      aktiv.delete(id);
+    },
+    // Laesst den AELTESTen offenen Timer aus (Einfuege-Reihenfolge der Map).
+    ausloesenAeltesten() {
+      const aeltester = aktiv.keys().next();
+      if (aeltester.done) return false;
+      const fn = aktiv.get(aeltester.value);
+      aktiv.delete(aeltester.value);
+      fn();
+      return true;
+    },
+    // Laesst ALLE offenen Timer aus.
+    ausloesenAlle() {
+      for (const [id, fn] of [...aktiv]) {
+        aktiv.delete(id);
+        fn();
+      }
+    },
+    ausstehend() {
+      return aktiv.size;
+    },
+  };
+  konfiguriereToastTimer(fake);
+  return fake;
+}
+
+// Fuehrt fn mit installierten Fake-Timern aus und stellt danach den globalen
+// Standard wieder her (Modul-State von render.js ueberlebt Tests — keine
+// Leak in spatere Toast-Tests).
+function mitFakeToastTimern(fn) {
+  const fake = installiereFakeToastTimer();
+  try {
+    fn(fake);
+  } finally {
+    konfiguriereToastTimer({}); // zurueck auf globalThis.setTimeout/clearTimeout
+  }
+}
+
+// Aktuell sichtbare Toast-Texte in DOM-Reihenfolge (= Queue-Reihenfolge =
+// neuester zuerst).
+function toastTexte(root) {
+  const container = root.querySelector('#toast-container');
+  assert.ok(container, '#toast-container existiert');
+  return container.children.map((child) => child.textContent);
+}
+
+test('Schritt 5.3: Toast erscheint bei Freischaltung — newest-first, Mehrfachstapel, Auto-Verschwinden mit kontrollierbarer Zeit', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  assert.deepEqual(toastTexte(root), [], 'frischer Aufbau: leerer Toast-Container');
+
+  mitFakeToastTimern((fake) => {
+    // Echter Freischalt-Pfad (Logic 5.1/5.2 + Glue 5.3): Klick ->
+    // checkAchievements -> erfolgToastText -> zeigeToast.
+    const state = initialState();
+    click(state); // 1 Blunt gedreht -> «erste-zug»
+    const neu = checkAchievements(state);
+    assert.deepEqual(neu, [ACHIEVEMENTS[0].id], 'Vorbedingung: genau ein neuer Erfolg');
+    for (const id of neu) {
+      zeigeToast(erfolgToastText(id));
+    }
+    assert.deepEqual(
+      toastTexte(root),
+      [`Erfolg freigeschaltet: ${ACHIEVEMENTS[0].name}`],
+      'Toast mit Config-Namen sichtbar',
+    );
+    assert.equal(fake.ausstehend(), 1, 'ein Auto-Verschwinden-Timer pro Toast');
+
+    // Newest-first + Mehrfachstapel: zwei weitere Toasts oben drauf — der
+    // NEUESTE steht vorne, die älteren bleiben gestapelt sichtbar.
+    zeigeToast(`Während du weg warst: +${formatNumber(5000)} $`);
+    zeigeToast(erfolgToastText(ACHIEVEMENTS[1].id));
+    assert.deepEqual(
+      toastTexte(root),
+      [
+        erfolgToastText(ACHIEVEMENTS[1].id),
+        `Während du weg warst: +${formatNumber(5000)} $`,
+        erfolgToastText(ACHIEVEMENTS[0].id),
+      ],
+      'neuester zuerst; ältere Toasts bleiben gestapelt',
+    );
+    assert.equal(fake.ausstehend(), 3, 'drei offene Timer');
+
+    // Auto-Verschwinden PRO Toast (Zeit wird von uns vorgeschrieben): der
+    // aelteste Toast verschwindet, die neueren bleiben.
+    assert.equal(fake.ausloesenAeltesten(), true);
+    assert.deepEqual(
+      toastTexte(root),
+      [
+        erfolgToastText(ACHIEVEMENTS[1].id),
+        `Während du weg warst: +${formatNumber(5000)} $`,
+      ],
+      'nur der älteste Toast ist nach seinem Timer weg',
+    );
+
+    // Rest ausloesen -> Stapel leer.
+    fake.ausloesenAlle();
+    assert.deepEqual(toastTexte(root), [], 'nach Ablauf sind alle Toasts verschwunden');
+    assert.equal(fake.ausstehend(), 0);
+  });
+});
+
+test('Schritt 5.3: Erfolge-Panel — «Erfolge 0/10» initial, genau eine Zeile pro Config-Eintrag, Name/desc aus config', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('#achievements-title').textContent,
+    `Erfolge 0/${ACHIEVEMENTS.length}`,
+    'Überschrift leitet X aus State und Y aus config.ACHIEVEMENTS.length ab',
+  );
+  assert.equal(
+    root.querySelector('#achievements-title').textContent,
+    'Erfolge 0/10',
+    'Expliziter Erwartungstext (10 Einträge in der aktuellen Config)',
+  );
+
+  const liste = root.querySelector('#achievements-list');
+  assert.ok(liste, '#achievements-list existiert');
+  assert.equal(
+    liste.children.length,
+    ACHIEVEMENTS.length,
+    'genau eine Zeile pro Config-Eintrag (nicht hardcodiert)',
+  );
+  for (const achievement of ACHIEVEMENTS) {
+    const eintrag = root.querySelector(`.achievement[data-id="${achievement.id}"]`);
+    assert.ok(eintrag, `Zeile für "${achievement.id}" existiert`);
+    assert.equal(
+      eintrag.querySelector('.achievement-name').textContent,
+      achievement.name,
+      `Name von "${achievement.id}" stammt aus der Config`,
+    );
+    assert.equal(
+      eintrag.querySelector('.achievement-desc').textContent,
+      achievement.desc,
+      `Beschreibung von "${achievement.id}" stammt aus der Config`,
+    );
+    assert.ok(
+      eintrag.className.split(/\s+/).includes('locked'),
+      `initial gesperrt (.locked) — "${achievement.id}"`,
+    );
+    assert.equal(eintrag.querySelector('.achievement-check').textContent, '', 'gesperrt: kein ✓');
+  }
+});
+
+test('Schritt 5.3: Erfolge-Panel — ein freigeschaltet -> «Erfolge 1/10» + ✓ sichtbar, übrige bleiben .locked', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+
+  // Echter Pfad: 1 Klick -> checkAchievements schaltet «erste-zug» frei.
+  click(state);
+  checkAchievements(state);
+  updateUI(root, state);
+
+  assert.equal(
+    root.querySelector('#achievements-title').textContent,
+    `Erfolge 1/${ACHIEVEMENTS.length}`,
+    'X = unlockedAchievements.length (State)',
+  );
+  assert.equal(root.querySelector('#achievements-title').textContent, 'Erfolge 1/10');
+
+  const freigeschaltet = root.querySelector(`.achievement[data-id="${ACHIEVEMENTS[0].id}"]`);
+  assert.ok(
+    freigeschaltet.className.split(/\s+/).includes('unlocked'),
+    'freigeschaltete Zeile hat .unlocked',
+  );
+  assert.equal(freigeschaltet.querySelector('.achievement-check').textContent, '✓', '✓ sichtbar');
+
+  // Visuell unterscheidbar: alle übrigen bleiben .locked ohne ✓.
+  for (const achievement of ACHIEVEMENTS.slice(1)) {
+    const eintrag = root.querySelector(`.achievement[data-id="${achievement.id}"]`);
+    assert.ok(
+      eintrag.className.split(/\s+/).includes('locked'),
+      `${achievement.id}: bleibt .locked`,
+    );
+    assert.equal(eintrag.querySelector('.achievement-check').textContent, '');
+  }
+});
+
+test('Schritt 5.3: Offline-Toast — lifetimeMoney-Differenz als formatierter Text; Differenz 0 -> KEIN Toast', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+
+  mitFakeToastTimern(() => {
+    // Echter Pfad wie main.js (Browser-Zweig): lifetimeMoney VOR und NACH
+    // applyOffline vergleichen; 1 Kumpel (0.1/s) x 60 s = 6 $ Erloes.
+    const state = initialState();
+    const verdientVor = state.lifetimeMoney; // 0
+    state.producerCounts.kumpel = 1;
+    applyOffline(state, 60);
+    const text = offlineToastText(verdientVor, state.lifetimeMoney);
+    assert.notEqual(text, null, 'Differenz > 0 -> Toast-Text');
+    zeigeToast(text); // main.js: Text !== null -> zeigeToast
+    assert.deepEqual(
+      toastTexte(root),
+      [`Während du weg warst: +${formatNumber(state.lifetimeMoney - verdientVor)} $`],
+      'Betrag via formatNumber im Toast-Text',
+    );
+    assert.deepEqual(
+      toastTexte(root),
+      ['Während du weg warst: +6 $'],
+      'Expliziter Erwartungstext (6 Blunts zu 1 $)',
+    );
+
+    // Differenz 0 -> KEIN Toast: offlineToastText liefert null und main.js
+    // zeigt in dem Fall nichts (pfadgetreu gespiegelt).
+    buildUI(root, { onClick() {}, onBuy() {} }); // frischer Stapel (Isolation)
+    const stateOhneErloes = initialState();
+    const textOhneErloes = offlineToastText(stateOhneErloes.lifetimeMoney, stateOhneErloes.lifetimeMoney);
+    assert.equal(textOhneErloes, null, 'Differenz 0 -> null');
+    if (textOhneErloes !== null) {
+      zeigeToast(textOhneErloes); // darf bei Differenz 0 nicht eintreten
+    }
+    assert.deepEqual(toastTexte(root), [], 'kein Toast bei Differenz 0');
+  });
+});
+
+test('Schritt 5.3: buildUI-Isolation — Toast-Zustand ueberlebt keinen Neubau (Queue verworfen + Timer geloescht)', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+
+  mitFakeToastTimern((fake) => {
+    zeigeToast('alter Toast');
+    assert.deepEqual(toastTexte(root), ['alter Toast']);
+    assert.equal(fake.ausstehend(), 1, 'Timer für den Toast offen');
+
+    // Neubau auf demselben Root (Muster wie die Prestige-Isolation aus 4.3):
+    // Queue zurueckgesetzt UND offene Timer geloescht.
+    buildUI(root, { onClick() {}, onBuy() {} });
+    assert.deepEqual(toastTexte(root), [], 'neuer Aufbau: leerer Toast-Container');
+    assert.equal(fake.ausstehend(), 0, 'offene Timer beim Neubau geloescht');
+
+    // Der neue Aufbau funktioniert normal weiter.
+    zeigeToast('neuer Toast');
+    assert.deepEqual(toastTexte(root), ['neuer Toast']);
+  });
 });

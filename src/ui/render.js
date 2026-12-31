@@ -2,9 +2,13 @@
 // niemals in src/logic. Reine Anzeige-Funktionen: keine Spiellogik, ausser
 // Aufrufen von producerPrice()/bluntsPerSecond()/salePrice()/hasUpgrade()/
 // milestoneMultiplier()/prestigeGain()/canPrestige()/prestigeMultiplier() aus
-// src/logic/game.js und dem Auslesen von state/config.
+// src/logic/game.js, isUnlocked() aus src/logic/achievements.js und dem
+// Auslesen von state/config.
 // Events werden nicht hier verdrahtet, sondern kommen von main.js via handlers
 // ({ onClick, onBuy, onBuyUpgrade, onPrestige }).
+// Schritt 5.3: zusaetzlich Toast-System (zeigeToast) + Erfolge-Panel; main.js
+// entscheidet WAS angezeigt wird (checkAchievements, Offline-Differenz) und
+// reicht fertigen Text oder ids hierher.
 
 import {
   PRODUCERS,
@@ -14,6 +18,7 @@ import {
   PRESTIGE_NAME,
   PRESTIGE_BONUS,
   PRESTIGE_DIVISOR,
+  ACHIEVEMENTS,
 } from '../logic/config.js';
 import {
   producerPrice,
@@ -25,6 +30,7 @@ import {
   canPrestige,
   prestigeMultiplier,
 } from '../logic/game.js';
+import { isUnlocked } from '../logic/achievements.js';
 import { formatNumber } from '../logic/format.js';
 
 function el(tag, className, text) {
@@ -102,6 +108,109 @@ function rufProzent(reputation) {
  */
 function naechsteRufSchwelle(reputation) {
   return (reputation + 1) ** 2 * PRESTIGE_DIVISOR;
+}
+
+// --- Toast-System (Schritt 5.3) ------------------------------------------------
+//
+// Warteschlange (neuester zuerst) fuer Kurz-Meldungen, geteilt fuer
+// Erfolgs-Freischaltungen UND Offline-Ertrag (PLAN.md, Meilenstein 5). Jeder
+// Toast verschwindet automatisch nach TOAST_DAUER_MS (~4 s); mehrere Toasts
+// werden gestapelt. Die Queue ist eine Modul-Variable (Muster wie
+// prestigeBestaetigung): updateUI rendert sie NICHT — der Tick darf offene
+// Toasts nie wegrendern. buildUI setzt die Queue zurueck (Isolation, wie
+// prestigeBestaetigung) und loescht alte Timer.
+//
+// Timer-Injektion (Test-Hook): Auto-Verschwinden nutzt toastSetTimeoutFn/
+// toastClearTimeoutFn — standardmaessig die globalen setTimeout/clearTimeout.
+// Tests ersetzen sie via konfiguriereToastTimer() durch Fake-Timer und
+// schreiben die «Zeit» selbst vor: node --test wartet KEINE 4 s pro Test.
+
+// UI-Timing, bewusst KEIN Spielwert aus config.js (Analogie: das
+// Autosave-Intervall in main.js, Schritt 2.3).
+const TOAST_DAUER_MS = 4000;
+
+let toastSetTimeoutFn = setTimeout;
+let toastClearTimeoutFn = clearTimeout;
+
+// Neuester zuerst: [{ text, timer }]. Der Timer-Handler entfernt seinen
+// Eintrag per Referenz (indexOf-Guard: ein bereits durch buildUI-Reset
+// entfernen Eintrag darf keinen falschen Treffer loeschen).
+const toastQueue = [];
+let toastContainer = null;
+
+/**
+ * Test-Hook (Schritt 5.3): ersetzt die Timer-Funktionen, mit denen Toasts
+ * auto-verschwinden lassen. Ohne Argument (bzw. nicht-funktionale Werte) gilt
+ * wieder der globale Standard. main.js ruft das NIE auf — Production laeuft
+ * immer mit den echten Timern.
+ *
+ * @param {{ setTimeout?: Function, clearTimeout?: Function }} [timer]
+ */
+export function konfiguriereToastTimer(timer = {}) {
+  toastSetTimeoutFn = typeof timer.setTimeout === 'function' ? timer.setTimeout : globalThis.setTimeout;
+  toastClearTimeoutFn = typeof timer.clearTimeout === 'function' ? timer.clearTimeout : globalThis.clearTimeout;
+}
+
+// Spiegelt die Queue in den Container: kompletter Neuaufbau (vereinfacht und
+// stub-freundlich — der Fake-DOM kennt kein removeChild). DOM-Reihenfolge =
+// Queue-Reihenfolge = neuester zuerst.
+function renderToasts() {
+  if (!toastContainer) return;
+  toastContainer.textContent = '';
+  for (const eintrag of toastQueue) {
+    toastContainer.appendChild(el('div', 'toast', eintrag.text));
+  }
+}
+
+/**
+ * Reicht einen Text in die Toast-Warteschlange (neuester zuerst) und startet
+ * den Auto-Verschwinden-Timer (~4 s). Wird von main.js aufgerufen — beim
+ * Laden (Erfolge + Offline-Toast) und im Tick (neue Erfolge). Wirkt nur auf
+ * eine gebaute UI (buildUI lief): ohne Container wird der Toast verworfen
+ * (kein Crash) — main.js verdrahtet die Aufrufe bewusst erst nach buildUI.
+ *
+ * @param {string} text Anzeigetext (fertige Meldung aus main.js)
+ */
+export function zeigeToast(text) {
+  if (!toastContainer) return;
+  const eintrag = { text, timer: null };
+  eintrag.timer = toastSetTimeoutFn(() => {
+    const idx = toastQueue.indexOf(eintrag);
+    if (idx !== -1) toastQueue.splice(idx, 1);
+    renderToasts();
+  }, TOAST_DAUER_MS);
+  toastQueue.unshift(eintrag);
+  renderToasts();
+}
+
+/**
+ * Toast-Text fuer einen neu freigeschalteten Erfolg (Schritt 5.3): Name aus
+ * config.ACHIEVEMENTS (Reihenfolge/Anzahl der Liste bleiben datengetrieben —
+ * keine Hardcodierung). Unbekannte id faellt defensiv auf die id zurueck,
+ * statt zu crashen.
+ *
+ * @param {string} id Erfolgs-id aus dem Rueckgabewert von checkAchievements()
+ * @returns {string}
+ */
+export function erfolgToastText(id) {
+  const eintrag = ACHIEVEMENTS.find((achievement) => achievement.id === id);
+  return `Erfolg freigeschaltet: ${eintrag ? eintrag.name : id}`;
+}
+
+/**
+ * Offline-Toast-Text (Schritt 5.3): lifetimeMoney VOR und NACH applyOffline
+ * vergleichen (Differenz = Offline-Erloes, DESIGN-Entscheidung aus PLAN.md —
+ * keine API-Aenderung an save.js noetig). Differenz > 0 -> «Waehrend du weg
+ * warst: +X $» (X via formatNumber); Differenz 0 (oder weniger) -> null, und
+ * main.js zeigt DANN KEINEN Toast.
+ *
+ * @param {number} verdientVor lifetimeMoney vor applyOffline
+ * @param {number} verdientNach lifetimeMoney nach applyOffline
+ * @returns {string|null} Toast-Text oder null (kein Toast)
+ */
+export function offlineToastText(verdientVor, verdientNach) {
+  const differenz = verdientNach - verdientVor;
+  return differenz > 0 ? `Während du weg warst: +${formatNumber(differenz)} $` : null;
 }
 
 /**
@@ -190,6 +299,18 @@ function upgradeCard(upgrade, handlers) {
  *      Bestätigen-Button (#prestige-button) plus Abbrechen-Button
  *      (#prestige-cancel, standardmässig versteckt via .hidden). Die Texte
  *      kommen aus updateUI, hier stehen nur Struktur und Anker.
+ *   g) Erfolge-Panel (#achievements, Schritt 5.3): Überschrift
+ *      (#achievements-title, Text «Erfolge X/Y» setzt updateUI) plus Liste
+ *      (#achievements-list) — eine Zeile pro Eintrag aus config.ACHIEVEMENTS
+ *      (keine hartcodierte Anzahl) mit ✓-Anker, Name und desc aus der Config.
+ *   h) Toast-Container (#toast-container, Schritt 5.3): Anker für die
+ *      Toast-Warteschlange (zeigeToast); Einträge rendert zeigeToast selbst,
+ *      nicht updateUI.
+ *
+ * Ein Neuaufbau setzt ZWEI Modul-Zustände zurück (Isolation): den
+ * Prestige-Bestätigungsmodus und die Toast-Warteschlange (inkl. offener
+ * Timer) — wie prestigeBestaetigung darf auch der Toast-Zustand keinen
+ * Neubau überleben.
  *
  * @param {HTMLElement} root Container-Element (z. B. document.getElementById('app'))
  * @param {{ onClick: () => void, onBuy: (id: string) => void, onBuyUpgrade?: (id: string) => void, onPrestige?: () => void }} handlers
@@ -265,6 +386,15 @@ export function buildUI(root, handlers) {
   //    setzt den Bestaetigungsmodus zurueck (frischer Spielstand der Ansicht).
   prestigeBestaetigung = RUHEZONE;
 
+  // Toast-Reset (Schritt 5.3, Isolation wie prestigeBestaetigung): ein
+  // Neubau verwirft die alte Warteschlange UND loescht deren offene
+  // Auto-Verschwinden-Timer — sonst koennten alte Timer auf den neuen
+  // Container rendern bzw. fremde Einträge fassen.
+  for (const eintrag of toastQueue) {
+    toastClearTimeoutFn(eintrag.timer);
+  }
+  toastQueue.length = 0;
+
   const prestige = el('section', 'prestige');
   prestige.id = 'prestige';
   prestige.appendChild(el('h2', 'prestige-title', PRESTIGE_NAME));
@@ -329,6 +459,37 @@ export function buildUI(root, handlers) {
 
   prestige.appendChild(aktionen);
   root.appendChild(prestige);
+
+  // g) Erfolge-Panel (Schritt 5.3): eine Zeile pro Eintrag aus
+  //    config.ACHIEVEMENTS — keine hartcodierte Anzahl, Name/desc aus der
+  //    Config (Reihenfolge = Config-Reihenfolge). Der Freischalt-Zustand
+  //    (✓ + .unlocked/.locked-Klassen) kommt aus updateUI; hier stehen nur
+  //    Struktur und Anker (Muster wie die Prestige-Texte).
+  const achievements = el('section', 'achievements');
+  achievements.id = 'achievements';
+
+  const achievementsTitel = el('h2', 'achievements-title', '');
+  achievementsTitel.id = 'achievements-title';
+  achievements.appendChild(achievementsTitel);
+
+  const achievementsListe = el('ul', 'achievements-list');
+  achievementsListe.id = 'achievements-list';
+  for (const achievement of ACHIEVEMENTS) {
+    const eintrag = el('li', 'achievement locked'); // Start gesperrt; updateUI schaltet um
+    eintrag.dataset.id = achievement.id;
+    eintrag.appendChild(el('span', 'achievement-check', ''));
+    eintrag.appendChild(el('span', 'achievement-name', achievement.name));
+    eintrag.appendChild(el('span', 'achievement-desc', achievement.desc));
+    achievementsListe.appendChild(eintrag);
+  }
+  achievements.appendChild(achievementsListe);
+  root.appendChild(achievements);
+
+  // h) Toast-Container (Schritt 5.3): leerer Anker — die Warteschlange
+  //    rendert zeigeToast direkt in diesen Container.
+  toastContainer = el('div', 'toast-container');
+  toastContainer.id = 'toast-container';
+  root.appendChild(toastContainer);
 }
 
 /**
@@ -350,6 +511,13 @@ export function buildUI(root, handlers) {
  *     zurueckgesetzt wird er nie durch einen Tick, sondern nur durch Klick
  *     (Bestaetigen/Abbrechen, siehe buildUI) oder wenn prestige nicht mehr
  *     möglich ist (canPrestige false).
+ * Erfolge (Schritt 5.3):
+ *   - Überschrift #achievements-title («Erfolge X/Y», Y aus
+ *     config.ACHIEVEMENTS.length) und je Eintrag ✓/.unlocked vs. .locked —
+ *     Status nur aus isUnlocked(state, id), keine Freischalt-Logik hier.
+ * Toasts (Schritt 5.3):
+ *   - werden von hier NICHT gerendert — zeigeToast owns den
+ *     #toast-container-Inhalt, damit der Tick offene Toasts nicht wegrendert.
  *
  * @param {HTMLElement} root Container-Element (wie bei buildUI)
  * @param {object} state Spielzustand aus src/logic/state.js
@@ -454,4 +622,21 @@ export function updateUI(root, state) {
   const prestigeCancel = root.querySelector('#prestige-cancel');
   schreibePrestigeAktionen(prestigeButton, prestigeCancel, prestigeBestaetigung);
   prestigeButton.disabled = prestigeBestaetigung === RUHEZONE && !prestigeMoeglich;
+
+  // Erfolge-Panel (Schritt 5.3): Überschrift «Erfolge X/Y» — X = Anzahl
+  // freigeschalteter Erfolge (state.unlockedAchievements), Y =
+  // config.ACHIEVEMENTS.length (beide NICHT hardcodiert). Je Config-Eintrag:
+  // ✓ + .unlocked wenn freigeschaltet, sonst leer + .locked (visuell
+  // unterscheidbar; CSS folgt in 5.4). Der Status kommt ausschliesslich aus
+  // isUnlocked(state, id) — keine Logik-Duplikate hier; die Freischaltung
+  // selbst passiert in src/logic/achievements.js (main.js-Tick).
+  const anzahlFreigeschaltet = state.unlockedAchievements?.length ?? 0;
+  root.querySelector('#achievements-title').textContent =
+    `Erfolge ${anzahlFreigeschaltet}/${ACHIEVEMENTS.length}`;
+  for (const achievement of ACHIEVEMENTS) {
+    const eintrag = root.querySelector(`.achievement[data-id="${achievement.id}"]`);
+    const freigeschaltet = isUnlocked(state, achievement.id);
+    eintrag.className = freigeschaltet ? 'achievement unlocked' : 'achievement locked';
+    eintrag.querySelector('.achievement-check').textContent = freigeschaltet ? '✓' : '';
+  }
 }
