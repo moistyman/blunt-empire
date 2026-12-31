@@ -7,6 +7,7 @@
 import { initialState } from './logic/state.js';
 import { click, buy, update, producerPrice, bluntsPerSecond } from './logic/game.js';
 import { formatNumber } from './logic/format.js';
+import { serialize, deserialize, applyOffline } from './logic/save.js';
 import { buildUI, updateUI } from './ui/render.js';
 
 if (typeof document !== 'undefined') {
@@ -107,6 +108,51 @@ if (typeof document !== 'undefined') {
   console.log('formatNumber(1e12)  =', formatNumber(1e12));   // "1T"
   console.log('formatNumber(1e15)  =', formatNumber(1e15));   // "1Qa"
   console.log('formatNumber(-1234) =', formatNumber(-1234));  // "-1.2K" (kein Crash)
+
+  // 9) Save-/Load-Logik (Schritt 2.2): Round-Trip, Korruption, Offline-Cap
+  console.log('--- Save-/Load-Logik (Schritt 2.2) ---');
+
+  // 9a) Round-Trip: State erzeugen, Werte setzen, serialize -> deserialize,
+  //     Kernfelder im Deep-Vergleich pruefen
+  const savedState = initialState();
+  savedState.money = 1234.5;
+  savedState.blunts = 7;
+  savedState.bluntsTotal = 999;
+  savedState.producerCounts.kumpel = 3;
+  savedState.producerCounts.fabrik = 2;
+  const saveString = serialize(savedState, 1700000000000);
+  console.log('Save-String (Anfang):', saveString.slice(0, 72) + '...');
+  const geladenerState = deserialize(saveString);
+  const kernFelderGleich =
+    geladenerState.money === savedState.money &&
+    geladenerState.blunts === savedState.blunts &&
+    geladenerState.bluntsTotal === savedState.bluntsTotal &&
+    JSON.stringify(geladenerState.producerCounts) === JSON.stringify(savedState.producerCounts);
+  console.log('Round-Trip serialize -> deserialize: Kernfelder identisch =', kernFelderGleich);
+  console.log('Geladener State:', geladenerState);
+
+  // 9b) Korrupte Saves -> Fallback initialState(), kein Throw
+  const frischerState = JSON.stringify(initialState());
+  console.log('deserialize("nicht-json")   -> Fallback initialState():',
+    JSON.stringify(deserialize('nicht-json')) === frischerState);
+  console.log('deserialize(\'{"version":999}\') -> Fallback initialState():',
+    JSON.stringify(deserialize('{"version":999}')) === frischerState);
+
+  // 9c) applyOffline: Cap 8 h (28800 s) — 1 Blunt-Fabrik (500/s) * 28800 s = 14.4M $
+  const offlineState = initialState();
+  offlineState.producerCounts.fabrik = 1;
+  const verrechnet = applyOffline(offlineState, 999999);
+  console.log('applyOffline(999999 s) -> effektiv verrechnet:', verrechnet, 's (Cap 28800 s = 8 h)');
+  console.log('  money =', formatNumber(offlineState.money),
+    '(500/s * 28800 s = 14.4M), bluntsTotal =', formatNumber(offlineState.bluntsTotal),
+    ', Reservoir =', offlineState.blunts, '(verkauft)');
+
+  // 9d) No-op: negative/ungueltige Sekunden lassen den State exakt unveraendert
+  const vorNoop = JSON.stringify(offlineState);
+  const r1 = applyOffline(offlineState, -5);
+  const r2 = applyOffline(offlineState, NaN);
+  console.log('applyOffline(-5) =', r1, ', applyOffline(NaN) =', r2,
+    '-> State unveraendert:', JSON.stringify(offlineState) === vorNoop);
 
   console.log('--- Smoke-Test vorbei ---');
 }

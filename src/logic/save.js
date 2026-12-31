@@ -1,0 +1,146 @@
+// Save-/Load-Logik von Blunt Empire (Schritt 2.2) — reine Funktionen, ohne DOM
+// und ohne Browser-Storage. Die Storage-Glue (Speichern/Laden, pagehide,
+// Autosave-Intervall) kommt in Schritt 2.3 nach src/main.js, damit src/logic
+// DOM-frei bleibt und node --test funktioniert.
+//
+// Speicherformat (JSON-String): { version, savedAt, state }
+//   version:  Aufbau-Version des Saves (SAVE_VERSION) — bei Abweichung wird der
+//             Save verworfen, damit alte/kaputte Saves das Spiel nicht korrumpieren.
+//   savedAt:  Unix-Timestamp (ms) des Speicherns — Grundlage für die Berechnung
+//             der Offline-Zeit im Browser-Zweig (Schritt 2.3).
+//   state:    der Spielzustand nach Vertrag aus state.js
+//             { money, blunts, bluntsTotal, producerCounts } — vollständig, aber
+//             ohne Funktionen.
+
+import { PRODUCERS, OFFLINE_CAP_SECONDS } from './config.js';
+import { initialState } from './state.js';
+import { update } from './game.js';
+
+/** Aufbau-Version des Speicherformats. Erhöhen bei Formatänderungen. */
+export const SAVE_VERSION = 1;
+
+/**
+ * Serialisiert einen Spielzustand in einen JSON-String.
+ *
+ * Erwartet einen zustandskonformen State (wie von initialState()/deserialize());
+ * die Felder werden trotzdem explizit ausgewählt, damit das Ergebnis IMMER vollständig
+ * ist (alle Kernfelder + alle bekannten Produzenten-ids) und keine Funktionen /
+ * versehentlich angehängten Zusatzfelder mit in den Save rutschen.
+ *
+ * @param {object} state Spielzustand (nicht mutiert)
+ * @param {number} [now=Date.now()] Unix-Timestamp (ms) für savedAt
+ * @returns {string} JSON-String { version, savedAt, state }
+ */
+export function serialize(state, now = Date.now()) {
+  const producerCounts = {};
+  for (const producer of PRODUCERS) {
+    producerCounts[producer.id] = state.producerCounts?.[producer.id] ?? 0;
+  }
+  return JSON.stringify({
+    version: SAVE_VERSION,
+    savedAt: now,
+    state: {
+      money: state.money,
+      blunts: state.blunts,
+      bluntsTotal: state.bluntsTotal,
+      producerCounts,
+    },
+  });
+}
+
+/**
+ * Prüft, ob ein Wert eine gültige, nicht-negative endliche Zahl ist.
+ * (typeof-Check schließt strings/booleans/null aus, Number.isFinite schließt
+ * NaN/Infinity aus, >= 0 schließt negative Werte aus.)
+ */
+function isValidAmount(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * Deserialisiert einen Save-String zurück in einen Spielzustand.
+ *
+ * Fallback-Strategie: Bei struktureller Korruption (ungültiges JSON, kein
+ * Object, Versions-Abweichung, savedAt keine Zahl) wird bedingungslos
+ * initialState() geliefert — nie ein Throw. Begründung: Laden darf das Spiel nie crashen, ein
+ * unbrauchbarer Save ist besser als eine Exception beim Start.
+ *
+ * Ist die Struktur dagegen korrekt, werden die state-Felder EINZELN validiert
+ * und gemerged (besser als alles wegzuwerfen — ein teilweise beschädigter Save
+ * soll so viel wie möglich retten):
+ *   - money, blunts, bluntsTotal: nur finite Zahlen >= 0 übernehmen, sonst
+ *     Default aus initialState();
+ *   - producerCounts: nur bekannte ids (aus config.PRODUCERS) werden
+ *     übernommen — unbekannte ids (manipulierter/alter Save) werden verworfen;
+ *     pro bekannter id nur finite Zahl >= 0, sonst 0;
+ *   - fehlende Felder -> initialState-Defaults.
+ *
+ * @param {string} json Save-String wie von serialize()
+ * @returns {{ money: number, blunts: number, bluntsTotal: number, producerCounts: Record<string, number> }}
+ */
+export function deserialize(json) {
+  const fallback = initialState();
+
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return fallback; // ungültiges JSON
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return fallback; // kein Object
+  }
+  // Version streng prüfen: abweichende Formate könnten nicht interpretiert werden.
+  // Number.isFinite statt typeof für savedAt: auch NaN/Infinity (falsch) abweisen.
+  if (data.version !== SAVE_VERSION || !Number.isFinite(data.savedAt)) {
+    return fallback;
+  }
+
+  // state-Container fehlt/defekt -> leeres Objekt: alle Felder fallen dann auf
+  // die initialState-Defaults zurück (identisch zum Fallback).
+  const saved =
+    typeof data.state === 'object' && data.state !== null && !Array.isArray(data.state)
+      ? data.state
+      : {};
+
+  const state = {
+    money: isValidAmount(saved.money) ? saved.money : fallback.money,
+    blunts: isValidAmount(saved.blunts) ? saved.blunts : fallback.blunts,
+    bluntsTotal: isValidAmount(saved.bluntsTotal) ? saved.bluntsTotal : fallback.bluntsTotal,
+    producerCounts: {},
+  };
+  for (const producer of PRODUCERS) {
+    const count = saved.producerCounts?.[producer.id];
+    state.producerCounts[producer.id] = isValidAmount(count) ? count : 0;
+  }
+  return state;
+}
+
+/**
+ * Rechnet Offline-Ertrag nach (SPIEL.md: «Offline-Ertrag max. 8 h»).
+ *
+ * Wiederverwendung von update() aus game.js, weil die Reservoir-Semantik exakt
+ * übereinstimmt: produzierte Blunts (bluntsPerSecond * Sekunden) gehen auf
+ * bluntsTotal, das gesamte Reservoir wird sofort zu SELL_PRICE_BASE verkauft
+ * und leer gesetzt. Einzig zusätzlich ist hier die 8-h-Deckelung.
+ *
+ * Deckelung: seconds wird per Math.min auf OFFLINE_CAP_SECONDS (28800 s = 8 h)
+ * begrenzt — beliebig lange Abwesenheit bringt nie mehr als 8 h Ertrag.
+ * No-op: ungültige (nicht finite) oder nicht-positive seconds lassen den State
+ * exakt unverändert (update() würde das auch ablehnen; die zusätzliche
+ * Absicherung hier liefert den eindeutigen Rückgabewert 0).
+ *
+ * @param {object} state Spielzustand (wird mutiert — außer beim No-op)
+ * @param {number} seconds vergangene Zeit seit dem letzten Spielstand (s)
+ * @returns {number} die effektiv verrechneten Sekunden (nach Deckelung), 0 bei
+ *   No-op — Grundlage für eine künftige Anzeige («während du 2.4 h abwesend
+ *   warst: …») in der UI (Schritt 2.3).
+ */
+export function applyOffline(state, seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return 0; // No-op: state bleibt exakt unverändert
+  }
+  const effective = Math.min(seconds, OFFLINE_CAP_SECONDS);
+  update(state, effective);
+  return effective;
+}
