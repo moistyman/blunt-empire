@@ -108,7 +108,9 @@ localStorage, beim Laden Offline-Ertrag bis max. 8 h.
 ### Backlog (Review Meilenstein 2, kosmetisch — für später)
 - F2: Korruptes `savedAt` verwirrt ansonsten rettbaren State (`save.js:95-97`)
 - F3: Multi-Tab: letzter Save gewinnt (LWW) — für M2 akzeptabel, später prüfen
-- F4: Keine Migrationsstrategie für Save-Versionen (vor M3 nötig)
+- F4: Keine Migrationsstrategie für Save-Versionen (M3 hat gezeigt: additive Felder brauchen
+  keine Migration — Version bleibt 1; Punkt gilt ab jetzt «vor M4 nötig», Prestige erzwingt
+  die Versions-Entscheidung)
 - F5: Glue-Redundanzen in `main.js` (savedAt-Parsing, Listener)
 
 ### Nach Meilenstein 2 (kein Schritt)
@@ -165,5 +167,20 @@ Fantasienamen, die den Verkaufspreis erhöhen.
     PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
+### Backlog (Review Meilenstein 3, kosmetisch — für später)
+- N31: `ownedUpgrades` deserialize ist all-or-nothing (serialize filtert per id) —
+  Angleichungs-Entscheidung + Duplikate-Toleranz (`save.js:50-52` vs. `save.js:129-132`)
+- N32: erreicht-Derivation der Stufen doppelt (`render.js:38` vs. `game.js:86`) —
+  Helper `erreichteStufen(count)` aus game.js exportieren
+- N33: Klickstärke ohne UI-Anzeige (Parallele zur Verkaufspreis-Zeile) — M5-Feinschliff
+- N34: Test-Helfer (assertApprox, snapshot, FIXED_NOW) in drei Dateien dupliziert —
+  `tests/helpers.js` extrahieren
+- N35 (optional): `ALL_UPGRADES`-Export aus config.js statt zweifacher Union-Kenntnis
+  (`save.js:26-29`, `game.js:38-44`)
+- Bestätigt: M1-Punkt «Preisanzeige rundet» ab jetzt konkret erreichbar (49.996 $ zeigt
+  «50 $», Button bleibt disabled) — bei M4-Balance ggf. priorisieren
+
 ### Nach Meilenstein 3 (kein Schritt)
 - Reviewer prüft Meilenstein 3 gegen SPIEL.md → dann Stopp für Benutzertest.
+- ERLEDIGT: Review «bestanden mit Anmerkungen» (keine kritischen/wichtigen Funde,
+  N31–N35 im Backlog), Benutzertest steht aus.
