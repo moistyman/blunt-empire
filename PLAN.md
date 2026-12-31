@@ -310,7 +310,8 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
   Toast slide-in); `@media (prefers-reduced-motion: reduce)` schaltet ab; die
   «keine Animationen (M5)»-Kommentare in styles.css aktualisieren.
 - **Cleanup-Entscheidungen:** N31 ownedUpgrades-Deserialize per-id-Rettung +
-  Duplikat-Toleranz; F2 ungültiges `savedAt` rettet State (savedAt→0, kein
+  Duplikat-Toleranz; F2 ungültiges `savedAt` rettet State (savedAt → jetzt,
+  KEINE Offline-Nachzahlung — sonst wäre Manipulation auf 0 ein 8h-Bonus; kein
   Total-Fallback — nur strukturelle Korruption/falsche Version fällt auf
   initialState()); N43 alle Zahl-Felder in deserialize auf
   Number.MAX_SAFE_INTEGER geclamped; Kauf-Check mit Epsilon (config
@@ -348,7 +349,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     Klick-/Kauf-Handler unverändert.
   - Test: DOM-Stub-Tests (ui.smoke) ergänzt.
 
-- [ ] **5.4 Animationen**
+- [x] **5.4 Animationen**
   - Dateien: `src/styles.css`, ggf. `src/ui/render.js` (Klassen-Toggles)
   - Ziel: CSS-Keyframes (Klick-Puls, Stat-Pop, Toast slide-in/fade); nur
     transform/opacity; `prefers-reduced-motion`-Fallback; «keine Animationen»-
@@ -363,15 +364,19 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     `tests/helpers.js` für N34)
   - Ziel: N31 (ownedUpgrades per-id-Rettung + Dedup), F2 (savedAt-Korruption rettet
     State), N43 (Zahl-Cap MAX_SAFE_INTEGER), Epsilon-Kaufchecks (`PURCHASE_EPSILON`
-    in config, buy/buyUpgrade), N32 (`erreichteStufen(count)`-Export aus game.js,
-    render.js nutzt ihn — nur Export, kein Render-Umbau hier), N35 (`ALL_UPGRADES`
+    in config, buy/buyUpgrade), N32 (`erreichteStufen(count)`-Export aus game.js —
+    die Umnahme in render.js folgt in 5.6), N35 (`ALL_UPGRADES`
     aus config), N34 (Test-Helfer extrahiert).
   - Test: `node --test` grün; neue Robustheits-Tests (F2-Rettung, Epsilon-Grenze,
     Cap-Clamp, Dedup).
 
 - [ ] **5.6 UI-/Format-Cleanup + Multi-Tab**
-  - Dateien: `src/ui/render.js`, `src/logic/format.js`, `src/main.js`, `tests/**`
-  - Ziel: N33 Stats-Zeile «Klickstärke» (clickPower formatiert); M1-Kosmetik:
+  - Dateien: `src/ui/render.js`, `src/logic/format.js`, `src/main.js`,
+    `src/styles.css`, `tests/**`
+  - Ziel: N32-Umnahme (render.js nutzt `erreichteStufen` aus game.js statt
+   duplikater Stufen-Logik); N44 (Tester-Befund 5.4): Toast-Container kann auf
+    schmalen Screens den Seitenboden überdecken — `#app` padding-bottom an
+    Toast-Footprint anpassen; N33 Stats-Zeile «Klickstärke» (clickPower formatiert); M1-Kosmetik:
     «1 Blunt/s»-Singular, trimZeros «-0»-Guard, veralteter Placeholder-Kommentar
     entfernen; N42 Prestige-Bestätigung warnt vor Verfall (Text, kein Auto-Verkauf);
     F3/N41 `storage`-Event-Listener (State-Sync aus fremdem Tab, neuere savedAt);
