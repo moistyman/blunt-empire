@@ -401,3 +401,117 @@ describe('Schritt 1.7: kumulativer Zaehler bluntsTotal (dediziert)', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Schritt 2.1: Alle fünf Produzenten — Verifikation der Config-Werte aus
+// SPIEL.md, Preissteigerung ×1.15 für jeden der 5 Produzenten, Vollausbau und
+// Knappheitsgrenzen. Ergänzung zu den Tests oben (nichts ersetzt);
+// Float-Vergleiche laufen über assertApprox (Toleranz 1e-9).
+// ---------------------------------------------------------------------------
+
+describe('Schritt 2.1: Konfigurationswerte exakt aus SPIEL.md', () => {
+  test('genau 5 Produzenten mit ids/preisen/raten der SPIEL.md-Tabelle, aufsteigend nach Preis', () => {
+    assert.equal(PRODUCERS.length, 5, 'SPIEL.md listet genau 5 Produzenten');
+    const erwartet = [
+      { id: 'kumpel', basePrice: 10, bluntsPerSecond: 0.1 },
+      { id: 'maschine', basePrice: 120, bluntsPerSecond: 1 },
+      { id: 'growbox', basePrice: 1400, bluntsPerSecond: 9 },
+      { id: 'gewachshaus', basePrice: 16000, bluntsPerSecond: 60 },
+      { id: 'fabrik', basePrice: 200000, bluntsPerSecond: 500 },
+    ];
+    assert.deepEqual(
+      PRODUCERS.map(({ id, basePrice, bluntsPerSecond }) => ({ id, basePrice, bluntsPerSecond })),
+      erwartet,
+      'ids, Startpreise und Raten exakt wie SPIEL.md (Reihenfolge aufsteigend nach Preis)',
+    );
+    // Aufsteigend nach basePrice — die Reihenfolge ist die Anzeige-Reihenfolge.
+    for (let i = 1; i < PRODUCERS.length; i += 1) {
+      assert.ok(
+        PRODUCERS[i - 1].basePrice < PRODUCERS[i].basePrice,
+        `PRODUCERS[${i}] (${PRODUCERS[i].id}) muss teurer sein als PRODUCERS[${i - 1}] (${PRODUCERS[i - 1].id})`,
+      );
+    }
+  });
+});
+
+describe('Schritt 2.1: Preissteigerung ×1.15 für jeden der 5 Produzenten', () => {
+  for (const producer of PRODUCERS) {
+    test(`${producer.id}: Preis nach 1 Kauf = basePrice×1.15, nach 2 Käufen = basePrice×1.15²`, () => {
+      const state = initialState();
+      state.money = producer.basePrice * 10; // reicht für beide Käufe
+
+      assert.equal(buy(state, producer.id), true, `${producer.id}: 1. Kauf muss gelingen`);
+      assert.equal(state.producerCounts[producer.id], 1);
+      assertApprox(
+        producerPrice(state, producer.id),
+        producer.basePrice * PRICE_FACTOR,
+        `${producer.id}-Preis nach 1 Kauf (basePrice × 1.15)`,
+      );
+
+      assert.equal(buy(state, producer.id), true, `${producer.id}: 2. Kauf muss gelingen`);
+      assert.equal(state.producerCounts[producer.id], 2);
+      assertApprox(
+        producerPrice(state, producer.id),
+        producer.basePrice * PRICE_FACTOR ** 2,
+        `${producer.id}-Preis nach 2 Käufen (basePrice × 1.15²)`,
+      );
+    });
+  }
+});
+
+describe('Schritt 2.1: Vollausbau, Knappheitsgrenze und Produktion mehrerer Produzenten', () => {
+  test('Vollausbau: je 1 von jedem Produzenten → 570.1 Blunts/s (Toleranz)', () => {
+    const state = initialState();
+    for (const producer of PRODUCERS) {
+      state.producerCounts[producer.id] = 1;
+    }
+    assertApprox(bluntsPerSecond(state), 570.1, '0.1 + 1 + 9 + 60 + 500 = 570.1 (SPIEL.md-Tabelle)');
+  });
+
+  test('growbox: money = 1400 (exakt genug) → true; money = 1399.999 → false, State unverändert', () => {
+    const knapp = initialState();
+    knapp.money = 1399.999; // eine Tausendstelpreis unter 1400
+    const vor = snapshot(knapp);
+    assert.equal(buy(knapp, 'growbox'), false, '1399.999 < 1400 muss scheitern');
+    assert.deepEqual(knapp, vor, 'fehlgeschlagener Kauf lässt den State exakt unverändert');
+
+    const genau = initialState();
+    genau.money = 1400;
+    assert.equal(buy(genau, 'growbox'), true, 'money == 1400 muss gelingen');
+    assertApprox(genau.money, 0, 'Geld nach genauem Kauf auf 0');
+    assert.equal(genau.producerCounts.growbox, 1);
+    assertApprox(bluntsPerSecond(genau), 9, 'bps nach 1 growbox (9/s)');
+  });
+
+  // Hinweis: 1 gewachshaus = 60 Blunts/s (SPIEL.md) → über 10 s sind das
+  // 600 Blunts, nicht 60 (60 wären genau 1 s Produktion). Konsistent mit
+  // «1 maschine (1/s) über 10 s → +10 $» im bestehenden Test oben.
+  test('1 gewachshaus über 10 s: 60/s × 10 s = 600 produzierte Blunts → +600 $ Geld, bluntsTotal +600', () => {
+    const state = initialState();
+    state.producerCounts.gewachshaus = 1; // 60 Blunts/s
+    update(state, 10);
+    assertApprox(state.money, 600, '600 produzierte Blunts à 1 $ verkauft');
+    assert.equal(state.blunts, 0, 'Reservoir nach dem Auto-Verkauf leer');
+    assertApprox(state.bluntsTotal, 600, '60/s × 10 s zählen auf den kumulativen Zaehler');
+  });
+
+  test('1 gewachshaus über 1 s: +60 produzierte Blunts → +60 $ Geld, bluntsTotal +60', () => {
+    const state = initialState();
+    state.producerCounts.gewachshaus = 1; // 60 Blunts/s
+    update(state, 1);
+    assertApprox(state.money, 60, '60 produzierte Blunts à 1 $ verkauft');
+    assert.equal(state.blunts, 0, 'Reservoir nach dem Auto-Verkauf leer');
+    assertApprox(state.bluntsTotal, 60, '60/s × 1 s zählen auf den kumulativen Zaehler');
+  });
+
+  test('Mischproduktion: kumpel + maschine + gewachshaus über 10 s → (0.1 + 1 + 60) × 10 = 611', () => {
+    const state = initialState();
+    state.producerCounts.kumpel = 1; // 0.1/s
+    state.producerCounts.maschine = 1; // 1/s
+    state.producerCounts.gewachshaus = 1; // 60/s
+    update(state, 10);
+    assertApprox(state.money, 611, '(0.1 + 1 + 60) Blunts/s × 10 s, alles à 1 $ verkauft');
+    assert.equal(state.blunts, 0, 'Reservoir komplett verkauft');
+    assertApprox(state.bluntsTotal, 611, 'Zaehler akkumuliert die Gesamtproduktion aller Produzenten');
+  });
+});

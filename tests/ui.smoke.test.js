@@ -166,3 +166,56 @@ test('Schritt 1.7 Regression: «Blunts gedreht» zeigt 5 nach 5 Klicks + update,
     'Zeile «Blunts gedreht» zeigt bluntsTotal (5), nicht das geleerte Reservoir (0)',
   );
 });
+
+// Schritt 2.1: Auch der teuerste neue Produzent (fabrik, 200000 $) kommt
+// allein aus config.PRODUCERS — bei money=0 sind alle 5 Kauf-Buttons
+// disabled, und die Preise stehen im Button-Text im Kurzformat («200K»).
+test('updateUI: bei money=0 sind alle 5 Kauf-Buttons disabled; fabrik-Preis als «200K» formatiert', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState(); // money: 0
+
+  updateUI(root, state);
+
+  for (const producer of PRODUCERS) {
+    const button = root.querySelector(`.buy-button[data-id="${producer.id}"]`);
+    assert.ok(button, `Kauf-Button für "${producer.id}" existiert`);
+    assert.equal(
+      button.disabled,
+      true,
+      `${producer.id} (Preis ${producer.basePrice}) muss bei money=0 disabled sein`,
+    );
+  }
+
+  // Kurzformat gemäss SPIEL.md («Grosse Zahlen als 1.2K, 3.4M, ...»):
+  // 200000 -> «200K», 16000 -> «16K», 1400 -> «1.4K»; darunter normal.
+  assert.match(
+    root.querySelector('.buy-button[data-id="fabrik"]').textContent,
+    /^Kaufen · 200K \$$/,
+    'fabrik-Preis 200000 wird als «200K» angezeigt',
+  );
+  assert.match(
+    root.querySelector('.buy-button[data-id="gewachshaus"]').textContent,
+    /^Kaufen · 16K \$$/,
+    'gewachshaus-Preis 16000 wird als «16K» angezeigt',
+  );
+  assert.match(
+    root.querySelector('.buy-button[data-id="growbox"]').textContent,
+    /^Kaufen · 1.4K \$$/,
+    'growbox-Preis 1400 wird als «1.4K» angezeigt',
+  );
+  assert.match(
+    root.querySelector('.buy-button[data-id="maschine"]').textContent,
+    /^Kaufen · 120 \$$/,
+    'maschine-Preis 120 liegt unter 1000 und bleibt ohne Kurzformat',
+  );
+
+  // money = 200000: fabrik ist gerade bezahlbar -> enabled.
+  state.money = 200000;
+  updateUI(root, state);
+  assert.equal(
+    root.querySelector('.buy-button[data-id="fabrik"]').disabled,
+    false,
+    'money=200000 >= Preis 200000 -> enabled',
+  );
+});
