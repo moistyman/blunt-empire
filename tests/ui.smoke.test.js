@@ -377,3 +377,138 @@ test('updateUI: Stufen-Fortschritt je Produzent — 7 -> «7/10», 50 -> «Alle 
   );
   assert.equal(maschine.querySelector('.milestone-badges').textContent, '');
 });
+
+// --- Tester-Ergaenzungen (Verifikation Schritt 3.3) ----------------------------
+
+// Geld-Grenze EXAKT (keine Rundung im Disabled-Check): papers kostet 50 $ —
+// bei 49.999 disabled, bei genau 50 enabled. Die Anzeige rundet zwar
+// (Backlog M1), der Kauf-Check nutzt aber volle Floats (render.js:223).
+test('Tester: money-Grenze exakt — papers (50 $) bei 49.999 disabled, bei 50 enabled', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onBuyUpgrade() {} });
+  const state = initialState();
+  const papersButton = root.querySelector('.buy-button[data-id="papers"]');
+
+  state.money = 49.999;
+  updateUI(root, state);
+  assert.equal(papersButton.disabled, true, 'money=49.999 < 50 -> disabled');
+
+  state.money = 50;
+  updateUI(root, state);
+  assert.equal(papersButton.disabled, false, 'money=50 >= 50 -> enabled');
+  assert.equal(papersButton.textContent, 'Kaufen · 50 $', 'Preis-Text exakt «Kaufen · 50 $»');
+
+  // Nachbarschaft bleibt korrekt: finger (500) und blauerSamt (500) sind bei
+  // money=50 weiterhin disabled.
+  assert.equal(
+    root.querySelector('.buy-button[data-id="finger"]').disabled,
+    true,
+    'finger (500) bleibt bei money=50 disabled',
+  );
+  assert.equal(
+    root.querySelector('.buy-button[data-id="blauerSamt"]').disabled,
+    true,
+    'blauerSamt (500) bleibt bei money=50 disabled',
+  );
+});
+
+// Sorten-Preise im Kurzformat gemäss SPIEL.md («Grosse Zahlen als 1.2K, ...»):
+// 5000 -> «5K», 50000 -> «50K», 500000 -> «500K»; 500 bleibt normal.
+test('Tester: Sorten-Preise formatiert — «5K $», «50K $», «500K $» im Button-Text', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onBuyUpgrade() {} });
+  const state = initialState();
+  state.money = 600000; // alle Sorten bezahlbar -> Text + enabled gleichzeitig pruefbar
+  updateUI(root, state);
+
+  const erwartet = [
+    ['blauerSamt', 'Kaufen · 500 $'], // unter 1000: kein Kurzformat
+    ['sonnenschein', 'Kaufen · 5K $'],
+    ['mondwasser', 'Kaufen · 50K $'],
+    ['drachenhauch', 'Kaufen · 500K $'],
+  ];
+  for (const [id, text] of erwartet) {
+    const button = root.querySelector(`.buy-button[data-id="${id}"]`);
+    assert.ok(button, `Sorten-Button für "${id}" existiert`);
+    assert.equal(button.textContent, text, `${id}-Preis wird als «${text}» angezeigt`);
+    assert.equal(button.disabled, false, `${id} ist bei money=600000 enabled`);
+  }
+});
+
+// Delegation einzeln (der Stub-Test von 3.3 prueft nur die Reihenfolge im Loop):
+// Klick auf Sorten-Button -> onBuyUpgrade('blauerSamt'); Klick auf
+// Klick-Upgrade-Button -> onBuyUpgrade('papers').
+test('Tester: Delegation — Sorten-Button meldet blauerSamt, Klick-Button meldet papers', () => {
+  const root = useFakeDom();
+  const upgradeBuys = [];
+  buildUI(root, {
+    onClick() {},
+    onBuy() {},
+    onBuyUpgrade: (id) => upgradeBuys.push(id),
+  });
+
+  root.querySelector('.buy-button[data-id="blauerSamt"]')._listeners.click[0]();
+  assert.deepEqual(upgradeBuys, ['blauerSamt'], 'Sorten-Button meldet genau blauerSamt');
+
+  root.querySelector('.buy-button[data-id="papers"]')._listeners.click[0]();
+  assert.deepEqual(
+    upgradeBuys,
+    ['blauerSamt', 'papers'],
+    'Klick-Upgrade-Button meldet genau papers (Reihenfolge der Klicks)',
+  );
+});
+
+// Kauf-Simulation (Gegencheck zum 3.3-Stub-Test, der papers gekauft hat):
+// ownedUpgrades=['finger'] -> finger .owned/disabled/«Besitzt», papers bleibt
+// kaufbar. Finger ist ein Klick-Upgrade, darf die Verkaufspreis-Zeile also
+// NICHT veraendern (1 $/Blunt).
+test('Tester: Kauf-Simulation ownedUpgrades=[finger] — finger owned, papers kaufbar, Verkaufspreis unveraendert', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onBuyUpgrade() {} });
+  const state = initialState();
+  state.money = 600; // >= 50 (papers kaufbar) und >= 500 (blauerSamt waere es auch)
+  state.ownedUpgrades = ['finger'];
+  updateUI(root, state);
+
+  const fingerCard = root.querySelector('.upgrade-card[data-id="finger"]');
+  assert.ok(
+    fingerCard.className.split(/\s+/).includes('owned'),
+    'finger-Karte hat die Klasse .owned',
+  );
+  const fingerButton = root.querySelector('.buy-button[data-id="finger"]');
+  assert.equal(fingerButton.disabled, true, 'besessenes finger bleibt disabled');
+  assert.equal(fingerButton.textContent, 'Besitzt');
+
+  const papersCard = root.querySelector('.upgrade-card[data-id="papers"]');
+  assert.ok(!papersCard.className.split(/\s+/).includes('owned'), 'papers-Karte ohne .owned');
+  const papersButton = root.querySelector('.buy-button[data-id="papers"]');
+  assert.equal(papersButton.disabled, false, 'papers (50) ist bei money=600 kaufbar');
+  assert.equal(papersButton.textContent, 'Kaufen · 50 $');
+
+  // Klick-Upgrade wirkt nicht auf den Verkaufspreis (das waere salePrice-Logik).
+  assert.equal(root.querySelector('#stat-sale-price').textContent, '1 $/Blunt');
+});
+
+// Stufen-Anker auf JEDEM Produzenten-Header (DER 3.3-Stub-Test prueft nur
+// kumpel + maschine): nach updateUI hat jede der 5 Karten Badge + Text.
+test('Tester: alle 5 Produzenten-Karten haben gefuellte Stufen-Anker nach updateUI', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {}, onBuyUpgrade() {} });
+  const state = initialState(); // alle Bestaende 0
+  updateUI(root, state);
+
+  for (const producer of PRODUCERS) {
+    const card = root.querySelector(`.producer-card[data-id="${producer.id}"]`);
+    assert.ok(card, `Karte für "${producer.id}" existiert`);
+    const badges = card.querySelector('.milestone-badges');
+    const text = card.querySelector('.milestone-text');
+    assert.ok(badges, `Badge-Anker in Karte "${producer.id}" vorhanden`);
+    assert.ok(text, `Text-Anker in Karte "${producer.id}" vorhanden`);
+    assert.equal(badges.textContent, '', `${producer.id}: bei Bestand 0 kein Badge`);
+    assert.equal(
+      text.textContent,
+      'Nächste ×2 bei 10 Stück: 0/10',
+      `${producer.id}: Fortschrittstext bei Bestand 0`,
+    );
+  }
+});
