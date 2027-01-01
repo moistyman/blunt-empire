@@ -394,7 +394,7 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
-- [ ] **5.8 Review-Nacharbeit: Epsilon-UI-Guard + Verfall-Singular**
+- [x] **5.8 Review-Nacharbeit: Epsilon-UI-Guard + Verfall-Singular**
   - Dateien: `src/ui/render.js`, `tests/ui.smoke.test.js`
   - Ziel (Review-Befund 1, Wichtig): Kauf-Button-Disabled-Logik nutzt `PURCHASE_EPSILON`
     (render.js:699 Producer-Zeile, :712 Upgrade-Zeile — nur der Nicht-owned-Zweig),
@@ -419,5 +419,9 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
   (Erfolge-Kette bis 6/10 im Szenario, Save-Round-Trip behält Erfolge),
   Backlog M1/N31-N44/F2/F3/F5 nachgewiesen abgearbeitet; 240/240 Tests grün.
 - ERLEDIGT: Review «bestanden mit Anmerkungen» — Wichtig-Befund 1 (Epsilon-UI-Guard)
-  und Kosmetik-Befund 2 (Verfall-Singular) → Fix in 5.8; Befunde 3-4 → Backlog
-  N45/N46. Benutzertest steht aus.
+  und Kosmetik-Befund 2 (Verfall-Singular) in 5.8 behoben (faa617e) und vom Tester
+  verifiziert (6/6 OK; 5474-Paare-Sweep ohne Divergenz, Kaufketten + ULP-Grenzfälle,
+  242/242 Tests); Befunde 3-4 → Backlog N45/N46.
+- **MEILENSTEIN 5 KOMPLETT — damit ist das Spiel nach SPIEL.md-Fahrplan
+  feature-vollstaendig (M1 Kernschleife, M2 Speichern, M3 Upgrades, M4 Prestige,
+  M5 Animationen/Erfolge/Feinschliff).** Benutzertest (Browser) steht aus.
