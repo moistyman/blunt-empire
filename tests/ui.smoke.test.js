@@ -1,5 +1,5 @@
-// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3, 5.3,
-// 5.4 und 5.6) mit minimalem Fake-DOM.
+// Smoke-Test für src/ui/render.js (Schritt 1.4, erweitert in 2.1, 3.3, 4.3,
+// 5.3, 5.4, 5.6 und 5.8) mit minimalem Fake-DOM.
 // Bewusst ohne Abhängigkeiten (kein jsdom): nur die DOM-APIs, die render.js
 // tatsächlich benutzt (createElement/createTextNode, appendChild/append,
 // textContent, className/id/dataset/type/disabled, addEventListener,
@@ -16,7 +16,7 @@ import {
   offlineToastText,
 } from '../src/ui/render.js';
 import { initialState } from '../src/logic/state.js';
-import { click, update } from '../src/logic/game.js';
+import { click, update, buy, buyUpgrade } from '../src/logic/game.js';
 import { checkAchievements } from '../src/logic/achievements.js';
 import { applyOffline, serialize, deserialize } from '../src/logic/save.js';
 import {
@@ -1901,4 +1901,100 @@ test('Schritt 5.6/F3: Multi-Tab-Sync — streng neuere fremde savedAt adoptiert 
   assert.equal(state.money, 640);
   assert.equal(root.querySelector('#stat-money').textContent, '640 $');
   assert.equal(stateSavedAt, zeitBasis - 5_000, 'Referenz wieder nachgezogen');
+});
+
+// --- Schritt 5.8: Review-Nacharbeit (Epsilon-UI-Guard + Verfall-Singular) ----------
+
+// 1) Review-Befund 1 (Wichtig): Epsilon-UI-Guard. Die Disabled-Logik der
+//    Kauf-Buttons nutzt kaufbar() (money + PURCHASE_EPSILON >= Preis) und ist
+//    damit deckungsgleich zum Check in buy()/buyUpgrade() (src/logic/game.js).
+//    Vorher: state.money < price — im Float-Restfall (money knapp unter dem
+//    Preis, innerhalb von PURCHASE_EPSILON = 1e-9) blieb der Button disabled,
+//    obwohl die Logik den Kauf erlauben würde.
+test('Schritt 5.8: Epsilon-UI-Guard — money = Preis - 1e-12 aktiviert Kauf-Buttons (Produzent + Upgrade), Klick wirkt; Preis - 0.01 bleibt disabled; owned-Zweig unveraendert', () => {
+  const root = useFakeDom();
+  const buys = [];
+  const upgradeBuys = [];
+  buildUI(root, {
+    onClick() {},
+    onBuy: (id) => buys.push(id),
+    onBuyUpgrade: (id) => upgradeBuys.push(id),
+  });
+  const state = initialState();
+
+  const kumpel = PRODUCERS.find((producer) => producer.id === 'kumpel'); // Basispreis 10
+  const papers = CLICK_UPGRADES.find((upgrade) => upgrade.id === 'papers'); // Preis 50
+  const kumpelButton = root.querySelector('.buy-button[data-id="kumpel"]');
+  const papersButton = root.querySelector('.buy-button[data-id="papers"]');
+
+  // a) Float-Restfall INNERHALB des Epsilons (config.PURCHASE_EPSILON = 1e-9;
+  //    1e-12 darunter): Buttons AKTIV und der Klick erreicht die Handler.
+  state.money = kumpel.basePrice - 1e-12; // 9.999999999999 bei Preis 10
+  updateUI(root, state);
+  assert.equal(kumpelButton.disabled, false, 'money innerhalb Epsilon unter dem Preis -> Producer-Button aktiv');
+  kumpelButton._listeners.click[0]();
+  assert.deepEqual(buys, ['kumpel'], 'Klick auf aktivem Producer-Button feuert onBuy');
+
+  state.money = papers.price - 1e-12; // 49.999999999998 bei Preis 50
+  updateUI(root, state);
+  assert.equal(papersButton.disabled, false, 'money innerhalb Epsilon unter dem Preis -> Upgrade-Button (nicht owned) aktiv');
+  papersButton._listeners.click[0]();
+  assert.deepEqual(upgradeBuys, ['papers'], 'Klick auf aktivem Upgrade-Button feuert onBuyUpgrade');
+
+  // Kreuzcheck mit der Logik: bei DEMSELBEN money erlaubt buy()/buyUpgrade()
+  // den Kauf — genau das verspricht die Deckungsgleichheit von UI und Check.
+  const kaufState = initialState();
+  kaufState.money = kumpel.basePrice - 1e-12;
+  assert.equal(buy(kaufState, 'kumpel'), true, 'buy() erlaubt den Float-Restfall-Kauf (deckungsgleich zur UI)');
+  const upgradeState = initialState();
+  upgradeState.money = papers.price - 1e-12;
+  assert.equal(buyUpgrade(upgradeState, 'papers'), true, 'buyUpgrade() erlaubt den Float-Restfall-Kauf (deckungsgleich zur UI)');
+
+  // b) Deutlich unter dem Preis (ausserhalb des Epsilons): Buttons bleiben
+  //    disabled — der Guard darf keine Koepfe oeffnen.
+  state.money = kumpel.basePrice - 0.01;
+  updateUI(root, state);
+  assert.equal(kumpelButton.disabled, true, 'money = Preis - 0.01 -> Producer-Button disabled');
+  state.money = papers.price - 0.01;
+  updateUI(root, state);
+  assert.equal(papersButton.disabled, true, 'money = Preis - 0.01 -> Upgrade-Button disabled');
+
+  // c) Owned-Zweig UNVERAENDERT: besessenes Upgrade bleibt auch bei ueber-
+  //    fluessigem Geld disabled + «Besitzt» (keine Kauf-Entscheidung).
+  state.ownedUpgrades = ['papers'];
+  state.money = 1000;
+  updateUI(root, state);
+  assert.equal(papersButton.disabled, true, 'owned bleibt disabled (kein Epsilon-Effekt)');
+  assert.equal(papersButton.textContent, 'Besitzt');
+});
+
+// 2) Review-Befund 2 (Kosmetik): Verfall-Warnung mit korrekter Ein-/Mehrzahl
+//    (verfallSatz(), M1-Anzeigetext-Regel): Singular «1 unverkaufter Blunt
+//    verfällt.» — Grammatik (Adjektivendung + Verb) inklusive. Der bestehende
+//    N42-Test (1500 -> «1.5K unverkaufte Blunts verfallen.») bleibt gueltig:
+//    Kurzform ist Plural.
+test('Schritt 5.8: Verfall-Warnung Singular/Plural — «1 unverkaufter Blunt verfaellt.» vs. «2 unverkaufte Blunts verfallen.» / «1.5K …»', () => {
+  const root = useFakeDom();
+  buildUI(root, { onClick() {}, onBuy() {} });
+  const state = initialState();
+  state.lifetimeMoney = PRESTIGE_DIVISOR; // Prestige moeglich -> Bestaetigungsmodus erreichbar
+  const verfall = root.querySelector('#prestige-verfall');
+  const button = root.querySelector('#prestige-button');
+  updateUI(root, state);
+  button._listeners.click[0](); // RUHEZONE -> BESTAETIGUNG (Warnung wird sichtbar)
+  updateUI(root, state);
+
+  // Anzeigetext exakt «1» -> SINGULAR (Adjektivendung + Verb mitgeaendert).
+  state.blunts = 1;
+  updateUI(root, state);
+  assert.equal(verfall.textContent, '1 unverkaufter Blunt verfällt.', 'Singular: Grammatik korrekt');
+
+  // Plural: ganze Zahl und Kurzformat.
+  state.blunts = 2;
+  updateUI(root, state);
+  assert.equal(verfall.textContent, '2 unverkaufte Blunts verfallen.', 'Plural bei 2');
+
+  state.blunts = 1500;
+  updateUI(root, state);
+  assert.equal(verfall.textContent, '1.5K unverkaufte Blunts verfallen.', 'Kurzformat bleibt Plural (wie der N42-Test)');
 });

@@ -22,6 +22,7 @@ import {
   PRESTIGE_BONUS,
   PRESTIGE_DIVISOR,
   ACHIEVEMENTS,
+  PURCHASE_EPSILON,
 } from '../logic/config.js';
 import {
   producerPrice,
@@ -62,6 +63,31 @@ function statRow(id, label) {
 function bluntsText(menge) {
   const anzeige = formatNumber(menge);
   return `${anzeige} Blunt${anzeige === '1' ? '' : 's'}`;
+}
+
+// Verfall-Warnung (Schritt 5.8, Review-Befund 2 zu N42): dieselbe
+// Anzeigetext-Regel wie bluntsText (formatNumber(menge) === '1' -> Singular),
+// aber als ganzer Satz mit korrekter Grammatik (Adjektivendung + Verb):
+// «1 unverkaufter Blunt verfällt.» vs. «2 unverkaufte Blunts verfallen.» bzw.
+// «1.5K unverkaufte Blunts verfallen.» (Kurzformat bleibt Plural). Eigener
+// Helfer statt zweitem Parameter, weil sich hier NICHT nur die Einheit,
+// sondern auch Adjektiv und Verb mit ändern — die bestehenden Nutzer von
+// bluntsText («…/s», «…/Klick») bleiben unverändert.
+function verfallSatz(menge) {
+  const anzeige = formatNumber(menge);
+  return anzeige === '1'
+    ? `${anzeige} unverkaufter Blunt verfällt.`
+    : `${anzeige} unverkaufte Blunts verfallen.`;
+}
+
+// Kauf-Button-Guard (Schritt 5.8, Review-Befund 1): deckungsgleich zum
+// Float-Safe-Guard der Kauf-Checks in src/logic/game.js (buy()/buyUpgrade():
+// `money + PURCHASE_EPSILON >= Preis`). Ohne denselben Epsilon bliebe der
+// Button im Float-Restfall (z. B. money 9.999999999999998 bei Preis 10)
+// disabled, obwohl die Logik den Kauf erlauben würde — UI-Guard und
+// Logik-Check müssen übereinstimmen (PLAN.md 5.8).
+function kaufbar(money, price) {
+  return money + PURCHASE_EPSILON >= price;
 }
 
 // --- Prestige-Bestaetigungsmodus (Schritt 4.3) --------------------------------
@@ -600,7 +626,9 @@ export function buildUI(root, handlers) {
 
 /**
  * Aktualisiert alle Anzeigen aus dem Spielzustand und schaltet die Kaufbuttons
- * frei/gesperrt (grau via CSS :disabled), wenn money unter dem Preis liegt.
+ * frei/gesperrt (grau via CSS :disabled), wenn money + PURCHASE_EPSILON unter
+ * dem Preis liegt (kaufbar(), Schritt 5.8 — deckungsgleich zum Check in
+ * buy()/buyUpgrade(), src/logic/game.js).
  * Zusätzliche Anzeigen (Schritt 3.3):
  *   - Verkaufspreis-Zeile (#stat-sale-price): macht die Sorten-Wirkung sichtbar.
  *   - Stufen-Fortschritt je Produzent (.milestone-badges/.milestone-text).
@@ -696,12 +724,16 @@ export function updateUI(root, state) {
 
     const button = card.querySelector('.buy-button');
     button.textContent = 'Kaufen · ' + formatNumber(price) + ' $';
-    button.disabled = state.money < price;
+    // Schritt 5.8: Epsilon-Guard (kaufbar) statt reinem money < price —
+    // deckungsgleich zum buy()-Check in game.js.
+    button.disabled = !kaufbar(state.money, price);
   }
 
   // Upgrade-Karten (Schritt 3.3): Klick-Upgrades UND Sorten aus config.
   // Einmal-Kauf: besessene Karte bekommt .owned, Button disabled + «Besitzt»
-  // (auch wenn sie bezahlbar wäre); sonst Bezahlbarkeit via money.
+  // (auch wenn sie bezahlbar wäre — der owned-Zweig ist keine Kauf-
+  // Entscheidung und bleibt unverändert); sonst Bezahlbarkeit via kaufbar()
+  // (Epsilon-Guard wie game.js, 5.8).
   for (const upgrade of [...CLICK_UPGRADES, ...SORTEN]) {
     const card = root.querySelector(`.upgrade-card[data-id="${upgrade.id}"]`);
     const owned = hasUpgrade(state, upgrade.id);
@@ -709,7 +741,7 @@ export function updateUI(root, state) {
     card.className = owned ? 'upgrade-card owned' : 'upgrade-card';
 
     const button = card.querySelector('.buy-button');
-    button.disabled = owned || state.money < upgrade.price;
+    button.disabled = owned || !kaufbar(state.money, upgrade.price);
     button.textContent = owned ? 'Besitzt' : 'Kaufen · ' + formatNumber(upgrade.price) + ' $';
   }
 
@@ -742,16 +774,18 @@ export function updateUI(root, state) {
     ? `Beim Neustart: +${formatNumber(gain)} Ruf`
     : `Verdiene insgesamt ${formatNumber(naechsteRufSchwelle(state.reputation))} $ Einnahmen für den nächsten Rufpunkt`;
 
-  // Verfall-Warnung (Schritt 5.6, N42): NUR im Bestaetigungsmodus und nur bei
-  // Reservoir > 0. prestige() setzt state.blunts auf 0, OHNE zu verkaufen —
-  // unverkaufte Blunts waere damit verschenkt. DESIGN-Entscheidung aus PLAN.md:
-  // warnen, KEIN Auto-Verkauf. X = state.blunts formatiert (keine Logik-
-  // Duplikation, nur formatNumber). RUHEZONE oder blunts 0 -> verborgen
-  // (leerer Text + .hidden); der automatische Rueckfall in den Ruhezustand
-  // (canPrestige false, oben) versteckt die Warnung mit.
+  // Verfall-Warnung (Schritt 5.6, N42; Singular/Plural seit 5.8): NUR im
+  // Bestaetigungsmodus und nur bei Reservoir > 0. prestige() setzt
+  // state.blunts auf 0, OHNE zu verkaufen — unverkaufte Blunts waere damit
+  // verschenkt. DESIGN-Entscheidung aus PLAN.md: warnen, KEIN Auto-Verkauf.
+  // Der Satz kommt aus verfallSatz() (M1-Regel: Anzeigetext === '1' ->
+  // Singular, Grammatik inklusive; keine Logik-Duplikation). RUHEZONE oder
+  // blunts 0 -> verborgen (leerer Text + .hidden); der automatische
+  // Rueckfall in den Ruhezustand (canPrestige false, oben) versteckt die
+  // Warnung mit.
   const verfall = root.querySelector('#prestige-verfall');
   if (prestigeBestaetigung === BESTAETIGUNG && state.blunts > 0) {
-    verfall.textContent = `${formatNumber(state.blunts)} unverkaufte Blunts verfallen.`;
+    verfall.textContent = verfallSatz(state.blunts);
     verfall.className = 'prestige-verfall';
   } else {
     verfall.textContent = '';
