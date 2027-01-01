@@ -394,8 +394,30 @@ Aufräumen des Backlogs: M1-Kosmetik, N31–N43, F2/F3/F5.
     PLAN.md abgehakt.
   - Test: `node --test` + Browser-Test.
 
+- [ ] **5.8 Review-Nacharbeit: Epsilon-UI-Guard + Verfall-Singular**
+  - Dateien: `src/ui/render.js`, `tests/ui.smoke.test.js`
+  - Ziel (Review-Befund 1, Wichtig): Kauf-Button-Disabled-Logik nutzt `PURCHASE_EPSILON`
+    (render.js:699 Producer-Zeile, :712 Upgrade-Zeile — nur der Nicht-owned-Zweig),
+    damit UI und `buy()`/`buyUpgrade()`-Check (game.js:187/:218) deckungsgleich sind.
+    Test: money knapp unter dem Preis (innerhalb Epsilon) → Button aktiv.
+  - Ziel (Review-Befund 2, Kosmetisch): Verfall-Warnung (render.js:754) nutzt
+    `bluntsText()` — «1 unverkaufter Blunt verfällt.» statt «1 unverkaufte Blunts
+    verfallen». Grammatik Singular/Plural korrekt (Anzeigetext-Regel wie M1a).
+  - Test: `node --test` grün.
+
+### Backlog (Review Meilenstein 5 — für später)
+- N45: Multi-Tab-Gleichstand: zwei Tabs schreiben in derselben Millisekunde → zweiter
+  Tab verwirft eigenen Stand stillschweigend (main.js:227-243, dokumentierte Randkante
+  mit Ping-Pong-Argument — kein Handlungsbedarf außer Awareness)
+- N46: Toast-Stapel bei simultanen Freischaltungen (bis 10 + Offline-Toast) kann auf
+  schmalen Viewports hoch ragen — im Browser-Test visuell verifizieren, ggf. Deckel
+  auf max. 3 sichtbare Toasts
+
 ### Nach Meilenstein 5 (kein Schritt)
 - Reviewer prüft Meilenstein 5 gegen SPIEL.md → dann Stopp für Benutzertest.
 - ERLEDIGT: Tester-Abnahme 5.6/5.7 — Teil A 8/8 OK, E2E-Zyklus exakt
   (Erfolge-Kette bis 6/10 im Szenario, Save-Round-Trip behält Erfolge),
   Backlog M1/N31-N44/F2/F3/F5 nachgewiesen abgearbeitet; 240/240 Tests grün.
+- ERLEDIGT: Review «bestanden mit Anmerkungen» — Wichtig-Befund 1 (Epsilon-UI-Guard)
+  und Kosmetik-Befund 2 (Verfall-Singular) → Fix in 5.8; Befunde 3-4 → Backlog
+  N45/N46. Benutzertest steht aus.
